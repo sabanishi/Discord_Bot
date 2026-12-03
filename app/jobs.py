@@ -12,7 +12,8 @@ def get_page_url(state: RuntimeState, title: str) -> str:
 
 
 async def run_create_job(state: RuntimeState, notifier: DiscordNotifier, target: datetime) -> None:
-    title, lines = build_page_from_template(target)
+    template_lines = await state.diary_client.fetch_template_lines()
+    title, lines = build_page_from_template(target, template_lines)
     page_url = await state.diary_client.create_page(title, lines)
     await notifier.send(
         state.config.default_channel_id,
@@ -21,7 +22,8 @@ async def run_create_job(state: RuntimeState, notifier: DiscordNotifier, target:
 
 
 async def run_check_job(state: RuntimeState, notifier: DiscordNotifier, target: datetime) -> None:
-    title, expected_lines = build_page_from_template(target)
+    template_lines = await state.diary_client.fetch_template_lines()
+    title, expected_lines = build_page_from_template(target, template_lines)
     actual_lines = await state.diary_client.fetch_page_lines(title)
     expected = normalize_lines(expected_lines)
     actual = normalize_lines(actual_lines)

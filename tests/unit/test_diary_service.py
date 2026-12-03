@@ -2,7 +2,6 @@ import asyncio
 import json
 import unittest
 from datetime import datetime
-from pathlib import Path
 from unittest.mock import patch
 
 from app.diary import DiaryClient, build_page_from_template, normalize_lines
@@ -10,14 +9,35 @@ from app.diary import DiaryClient, build_page_from_template, normalize_lines
 
 class DiaryServiceTests(unittest.TestCase):
     def test_build_page_from_template_expands_relative_dates(self):
-        title, lines = build_page_from_template(
-            datetime(2026, 10, 1),
-            Path(__file__).resolve().parents[2] / "template.txt",
-        )
+        template_lines = [
+            "${today}",
+            "[${yesterday}]<- ->[${tomorrow}]",
+            "[水平線.icon]",
+            "[#<> 今日の出来事]",
+            "",
+            "",
+            "[!<> 雑記]",
+            "",
+            "#diary #diary_${year} #diary_${year}_${month}",
+        ]
+
+        title, lines = build_page_from_template(datetime(2026, 10, 1), template_lines)
 
         self.assertEqual(title, "2026-10-01")
-        self.assertTrue(any("2026-09-30" in line for line in lines))
-        self.assertTrue(any("2026-10-02" in line for line in lines))
+        self.assertEqual(
+            lines,
+            [
+                "2026-10-01",
+                "[2026-09-30]<- ->[2026-10-02]",
+                "[水平線.icon]",
+                "[#<> 今日の出来事]",
+                "",
+                "",
+                "[!<> 雑記]",
+                "",
+                "#diary #diary_2026 #diary_2026_10",
+            ],
+        )
 
     def test_normalize_lines_removes_only_trailing_empty_lines(self):
         self.assertEqual(
@@ -26,12 +46,50 @@ class DiaryServiceTests(unittest.TestCase):
         )
 
     def test_template_without_title_is_rejected(self):
-        template = Path(__file__).resolve().parent / "empty_template.txt"
-        template.write_text("\nbody\n", encoding="utf-8")
-        self.addCleanup(template.unlink)
+        for template_lines in [[], ["", "body"]]:
+            with self.subTest(template_lines=template_lines):
+                with self.assertRaisesRegex(ValueError, "1行目"):
+                    build_page_from_template(datetime(2026, 10, 1), template_lines)
 
-        with self.assertRaisesRegex(ValueError, "1行目"):
-            build_page_from_template(datetime(2026, 10, 1), template)
+    def test_diary_client_fetches_template_body_from_diary_template_page(self):
+        class Response:
+            status = 200
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            async def text(self):
+                return json.dumps(
+                    {
+                        "lines": [
+                            {"text": "DiaryTemplate"},
+                            {"text": "${today}"},
+                            {"text": ""},
+                            {"text": "#diary"},
+                        ]
+                    }
+                )
+
+        class Session:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            def get(self, url, headers):
+                self.url = url
+                return Response()
+
+        session = Session()
+        with patch("app.diary.aiohttp.ClientSession", return_value=session):
+            template_lines = asyncio.run(DiaryClient("project", "sid").fetch_template_lines())
+
+        self.assertEqual(session.url, "https://scrapbox.io/api/pages/project/DiaryTemplate")
+        self.assertEqual(template_lines, ["${today}", "", "#diary"])
 
     def test_diary_client_normalizes_sid_and_builds_page_url(self):
         client = DiaryClient("project name", "connect.sid=session")

@@ -1,32 +1,35 @@
 from datetime import datetime, timedelta
 import json
-from pathlib import Path
 from urllib.parse import quote
 
 import aiohttp
 
 
+DIARY_TEMPLATE_TITLE = "DiaryTemplate"
+
+
 def build_page_from_template(
     target_date: datetime,
-    template_path: Path = Path("template.txt"),
+    template_lines: list[str],
 ) -> tuple[str, list[str]]:
     today = target_date.date()
     yesterday = today - timedelta(days=1)
     tomorrow = today + timedelta(days=1)
 
-    template = template_path.read_text(encoding="utf-8")
-    text = (
-        template
+    lines = [
+        line
         .replace("${year}", today.strftime("%Y"))
         .replace("${month}", today.strftime("%m"))
         .replace("${today}", today.strftime("%Y-%m-%d"))
         .replace("${yesterday}", yesterday.strftime("%Y-%m-%d"))
         .replace("${tomorrow}", tomorrow.strftime("%Y-%m-%d"))
-    )
-    lines = text.splitlines()
+        for line in template_lines
+    ]
 
     if not lines or not lines[0].strip():
-        raise ValueError("template.txt の1行目にはページタイトルになる ${today} が必要です")
+        raise ValueError(
+            f"{DIARY_TEMPLATE_TITLE}ページの本文1行目にはページタイトルになる ${{today}} が必要です"
+        )
 
     return lines[0], lines
 
@@ -133,6 +136,11 @@ class DiaryClient:
                 raise RuntimeError("Scrapboxページ取得結果の行形式が不正です")
             lines.append(line.get("text", ""))
         return lines
+
+    async def fetch_template_lines(self) -> list[str]:
+        """日記テンプレートページを取得し、タイトル行を除いた本文行を返す"""
+        lines = await self.fetch_page_lines(DIARY_TEMPLATE_TITLE)
+        return lines[1:]
 
 
 class _ExistingSessionContext:

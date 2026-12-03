@@ -36,6 +36,19 @@ from app.jobs import run_check_job, run_create_job
 
 
 class FakeDiaryClient:
+    async def fetch_template_lines(self):
+        return [
+            "${today}",
+            "[${yesterday}]<- ->[${tomorrow}]",
+            "[水平線.icon]",
+            "[#<> 今日の出来事]",
+            "",
+            "",
+            "[!<> 雑記]",
+            "",
+            "#diary #diary_${year} #diary_${year}_${month}",
+        ]
+
     async def create_page(self, title, lines):
         self.created = (title, lines)
         return "https://scrapbox.io/project/2026-10-01"
