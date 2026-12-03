@@ -142,6 +142,11 @@ def extract_page_metadata(html: str, base_url: str) -> PageMetadata:
     return PageMetadata(title=title, image_url=image_url)
 
 
+def replace_title_brackets(title: str) -> str:
+    # Scrapboxのimport APIはタイトル中の[]を拒否するため
+    return title.replace("[", "(").replace("]", ")")
+
+
 def build_bookmark_lines(
     title: str, image_permalink: str | None, url: str, body_lines: list[str]
 ) -> list[str]:
@@ -267,7 +272,7 @@ class BookmarkService:
             if html is not None
             else PageMetadata(title=None, image_url=None)
         )
-        title = metadata.title or request.url
+        title = replace_title_brackets(metadata.title or request.url)
 
         if await self.cosense.page_exists(title):
             raise BookmarkTitleExistsError(self.cosense.page_url(title))

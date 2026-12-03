@@ -285,6 +285,53 @@ class BookmarkServiceTests(unittest.TestCase):
         self.assertEqual(gyazo.uploaded, [])
 
 
+    def test_square_brackets_in_title_are_replaced_with_parentheses(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(
+            html='<meta property="og:title" content="[AI] Soten, Fusion &amp; Potential - Kongorea">'
+        )
+        request = BookmarkRequest(url="https://example.com/a", body_lines=["メモ"])
+
+        result = self.run_service(cosense, gyazo, web, request)
+
+        self.assertEqual(
+            cosense.created,
+            [(
+                "(AI) Soten, Fusion & Potential - Kongorea",
+                [
+                    "(AI) Soten, Fusion & Potential - Kongorea",
+                    "[https://example.com/a]",
+                    "メモ",
+                ],
+            )],
+        )
+        self.assertEqual(
+            result.page_url,
+            "https://scrapbox.io/project/(AI) Soten, Fusion & Potential - Kongorea",
+        )
+
+    def test_every_square_bracket_is_replaced(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(html="<title>a]b[[c]]d[</title>")
+        request = BookmarkRequest(url="https://example.com/a", body_lines=[])
+
+        self.run_service(cosense, gyazo, web, request)
+
+        self.assertEqual(cosense.created[0][0], "a)b((c))d(")
+        self.assertEqual(cosense.created[0][1][0], "a)b((c))d(")
+
+    def test_existing_title_is_checked_after_bracket_replacement(self):
+        cosense = FakeCosense(existing_titles={"(AI) 記事"})
+        gyazo = FakeGyazo()
+        web = FakeWeb(html="<title>[AI] 記事</title>")
+        request = BookmarkRequest(url="https://example.com/a", body_lines=[])
+
+        with self.assertRaises(BookmarkTitleExistsError) as context:
+            self.run_service(cosense, gyazo, web, request)
+
+        self.assertEqual(context.exception.page_url, "https://scrapbox.io/project/(AI) 記事")
+        self.assertEqual(cosense.created, [])
+
 class FakeResponse:
     def __init__(self, status: int, body: bytes = b"", content_type: str = "text/html"):
         self.status = status
