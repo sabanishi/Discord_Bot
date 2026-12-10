@@ -3,8 +3,11 @@ import json
 import unittest
 from dataclasses import dataclass, field
 
+import discord
+
 from app.bookmark import (
     BookmarkCosenseClient,
+    DiscordEmbedWaiter,
     BookmarkRequest,
     BookmarkResult,
     BookmarkService,
@@ -14,6 +17,7 @@ from app.bookmark import (
     build_bookmark_lines,
     extract_page_metadata,
     handle_bookmark_message,
+    metadata_from_embed,
     parse_bookmark_message,
 )
 from app.tactical_challenge.gyazo_client import GyazoUpload, GyazoUploadError
@@ -443,6 +447,181 @@ class YouTubeBookmarkServiceTests(unittest.TestCase):
                 self.assertEqual(cosense.created[0][0], "記事タイトル")
 
 
+MEBUKI_URL = "https://mebuki.moe/app/t/TX9-rGziKQ"
+MEBUKI_PROXY_IMAGE = "https://media.discordapp.net/external/abc/https/storage.mebuki.moe/op.png"
+MEBUKI_EMBED = PageMetadata(title="まだ負けていないマジカルレイサ描きました", image_url=MEBUKI_PROXY_IMAGE)
+MEBUKI_HTML = (
+    '<meta property="og:title" content="めぶき☆ちゃんねる">'
+    '<meta property="og:image" content="https://mebuki.moe/symbol/mebuki.png">'
+)
+
+
+class EmbedBookmarkServiceTests(unittest.TestCase):
+    def run_service(self, cosense, gyazo, web, request, attachment=None, embed_metadata=None):
+        service = BookmarkService(cosense=cosense, gyazo=gyazo, web=web)
+        return asyncio.run(service.create_bookmark(request, attachment, embed_metadata))
+
+    def test_embed_title_and_image_are_used_without_fetching_page(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(html=MEBUKI_HTML, images={MEBUKI_PROXY_IMAGE: b"op"})
+        request = BookmarkRequest(url=MEBUKI_URL, body_lines=["メモ"])
+
+        result = self.run_service(cosense, gyazo, web, request, embed_metadata=MEBUKI_EMBED)
+
+        title = "まだ負けていないマジカルレイサ描きました"
+        self.assertEqual(
+            cosense.created,
+            [(title, [title, "[https://gyazo.com/abc]", f"[{MEBUKI_URL}]", "メモ"])],
+        )
+        self.assertEqual(
+            result,
+            BookmarkResult(page_url=f"https://scrapbox.io/project/{title}", image_error=None),
+        )
+        self.assertEqual(web.fetched_html, [])
+        self.assertEqual(web.fetched_images, [MEBUKI_PROXY_IMAGE])
+        self.assertEqual(gyazo.uploaded, [(b"op", "op.png")])
+
+    def test_attached_image_takes_priority_over_embed_image(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(images={MEBUKI_PROXY_IMAGE: b"op"})
+        request = BookmarkRequest(url=MEBUKI_URL, body_lines=[])
+
+        self.run_service(
+            cosense, gyazo, web, request, FakeAttachment(data=b"attached"), MEBUKI_EMBED
+        )
+
+        self.assertEqual([image for image, _ in gyazo.uploaded], [b"attached"])
+        self.assertEqual(web.fetched_images, [])
+
+    def test_embed_without_image_creates_page_without_image_line(self):
+        cosense, gyazo, web = FakeCosense(), FakeGyazo(), FakeWeb(html=MEBUKI_HTML)
+        request = BookmarkRequest(url=MEBUKI_URL, body_lines=[])
+
+        self.run_service(
+            cosense, gyazo, web, request, embed_metadata=PageMetadata(title="スレ", image_url=None)
+        )
+
+        self.assertEqual(cosense.created, [("スレ", ["スレ", f"[{MEBUKI_URL}]"])])
+        self.assertEqual(web.fetched_html, [])
+
+    def test_embed_title_brackets_are_replaced(self):
+        cosense, gyazo, web = FakeCosense(), FakeGyazo(), FakeWeb()
+        request = BookmarkRequest(url=MEBUKI_URL, body_lines=[])
+
+        self.run_service(
+            cosense, gyazo, web, request, embed_metadata=PageMetadata(title="[絵] スレ", image_url=None)
+        )
+
+        self.assertEqual(cosense.created[0][0], "(絵) スレ")
+
+    def test_normal_route_is_used_without_embed_title(self):
+        for embed_metadata in [None, PageMetadata(title=None, image_url=MEBUKI_PROXY_IMAGE)]:
+            with self.subTest(embed_metadata=embed_metadata):
+                cosense, gyazo = FakeCosense(), FakeGyazo()
+                web = FakeWeb(html=MEBUKI_HTML, images={"https://mebuki.moe/symbol/mebuki.png": b"logo"})
+                request = BookmarkRequest(url=MEBUKI_URL, body_lines=[])
+
+                self.run_service(cosense, gyazo, web, request, embed_metadata=embed_metadata)
+
+                self.assertEqual(web.fetched_html, [MEBUKI_URL])
+                self.assertEqual(
+                    cosense.created,
+                    [("めぶき☆ちゃんねる", ["めぶき☆ちゃんねる", "[https://gyazo.com/abc]", f"[{MEBUKI_URL}]"])],
+                )
+                self.assertEqual(web.fetched_images, ["https://mebuki.moe/symbol/mebuki.png"])
+
+
+class MetadataFromEmbedTests(unittest.TestCase):
+    def test_title_and_image_proxy_url_are_used(self):
+        embed = discord.Embed.from_dict({
+            "title": "  まだ負けていない\nマジカルレイサ ",
+            "image": {"url": "https://storage.mebuki.moe/op.png", "proxy_url": MEBUKI_PROXY_IMAGE},
+            "thumbnail": {"url": "https://example.com/t.png", "proxy_url": "https://media.discordapp.net/t.png"},
+        })
+        self.assertEqual(
+            metadata_from_embed(embed),
+            PageMetadata(title="まだ負けていない マジカルレイサ", image_url=MEBUKI_PROXY_IMAGE),
+        )
+
+    def test_thumbnail_is_used_without_image(self):
+        embed = discord.Embed.from_dict({
+            "title": "スレ",
+            "thumbnail": {"url": "https://example.com/t.png", "proxy_url": "https://media.discordapp.net/t.png"},
+        })
+        self.assertEqual(
+            metadata_from_embed(embed),
+            PageMetadata(title="スレ", image_url="https://media.discordapp.net/t.png"),
+        )
+
+    def test_original_url_is_used_without_proxy_url(self):
+        embed = discord.Embed.from_dict({"title": "スレ", "image": {"url": "https://example.com/i.png"}})
+        self.assertEqual(metadata_from_embed(embed).image_url, "https://example.com/i.png")
+
+    def test_missing_values_are_none(self):
+        self.assertEqual(
+            metadata_from_embed(discord.Embed.from_dict({"title": "  "})),
+            PageMetadata(title=None, image_url=None),
+        )
+        self.assertEqual(
+            metadata_from_embed(discord.Embed.from_dict({})),
+            PageMetadata(title=None, image_url=None),
+        )
+
+
+@dataclass
+class EditedMessage:
+    id: int
+    embeds: list = field(default_factory=list)
+
+
+@dataclass
+class FakeClient:
+    edits: list[tuple[EditedMessage, EditedMessage]] = field(default_factory=list)
+    waits: list[tuple[str, float]] = field(default_factory=list)
+
+    async def wait_for(self, event, *, check, timeout):
+        self.waits.append((event, timeout))
+        for before, after in self.edits:
+            if check(before, after):
+                return before, after
+        raise asyncio.TimeoutError
+
+
+def mebuki_embed(title="スレ"):
+    return discord.Embed.from_dict({"title": title, "image": {"url": "https://e.com/i.png", "proxy_url": "https://p.com/i.png"}})
+
+
+class DiscordEmbedWaiterTests(unittest.TestCase):
+    def test_existing_embed_is_used_without_waiting(self):
+        client = FakeClient()
+        message = FakeMessage(MEBUKI_URL, id=5, embeds=[mebuki_embed("既存")])
+
+        metadata = asyncio.run(DiscordEmbedWaiter(client).wait_for_embed(message))
+
+        self.assertEqual(metadata, PageMetadata(title="既存", image_url="https://p.com/i.png"))
+        self.assertEqual(client.waits, [])
+
+    def test_waits_for_edit_of_same_message_with_embed(self):
+        client = FakeClient(edits=[
+            (EditedMessage(6), EditedMessage(6, [mebuki_embed("別のメッセージ")])),
+            (EditedMessage(5), EditedMessage(5, [])),
+            (EditedMessage(5), EditedMessage(5, [mebuki_embed("埋め込み")])),
+        ])
+        message = FakeMessage(MEBUKI_URL, id=5)
+
+        metadata = asyncio.run(DiscordEmbedWaiter(client).wait_for_embed(message))
+
+        self.assertEqual(metadata, PageMetadata(title="埋め込み", image_url="https://p.com/i.png"))
+        self.assertEqual(client.waits, [("message_edit", 30)])
+
+    def test_returns_none_on_timeout(self):
+        client = FakeClient(edits=[(EditedMessage(5), EditedMessage(5, []))])
+        message = FakeMessage(MEBUKI_URL, id=5)
+
+        self.assertIsNone(asyncio.run(DiscordEmbedWaiter(client).wait_for_embed(message)))
+        self.assertEqual(client.waits, [("message_edit", 30)])
+
+
 class FakeResponse:
     def __init__(self, status: int, body: bytes = b"", content_type: str = "text/html"):
         self.status = status
@@ -604,6 +783,8 @@ class FakeMessage:
     replies: list[str] = field(default_factory=list)
     reactions: list[str] = field(default_factory=list)
     reaction_error: Exception | None = None
+    id: int = 1
+    embeds: list = field(default_factory=list)
 
     async def reply(self, text: str) -> None:
         self.replies.append(text)
@@ -631,9 +812,11 @@ class FakeService:
 
     message: "FakeMessage | None" = None
     reactions_at_call: list[str] | None = None
+    embed_metadata_calls: list = field(default_factory=list)
 
-    async def create_bookmark(self, request, attachment):
+    async def create_bookmark(self, request, attachment, embed_metadata=None):
         self.calls.append((request, attachment))
+        self.embed_metadata_calls.append(embed_metadata)
         if self.message is not None:
             self.reactions_at_call = list(self.message.reactions)
         if self.error is not None:
@@ -641,9 +824,68 @@ class FakeService:
         return self.result
 
 
+@dataclass
+class FakeWaiter:
+    metadata: PageMetadata | None = None
+    waited: list = field(default_factory=list)
+    reactions_at_wait: list[str] | None = None
+
+    async def wait_for_embed(self, message):
+        self.waited.append(message)
+        self.reactions_at_wait = list(message.reactions)
+        return self.metadata
+
+
 class HandleBookmarkMessageTests(unittest.TestCase):
-    def handle(self, message, service, notifier):
-        asyncio.run(handle_bookmark_message(message, service, notifier, alert_channel_id=99))
+    def handle(self, message, service, notifier, waiter=None):
+        asyncio.run(
+            handle_bookmark_message(
+                message, service, notifier, 99, waiter if waiter is not None else FakeWaiter()
+            )
+        )
+
+    def test_mebuki_thread_waits_for_embed_and_passes_it(self):
+        message = FakeMessage(MEBUKI_URL + "\nメモ")
+        service = FakeService(result=BookmarkResult(page_url="https://scrapbox.io/p/t", image_error=None))
+        waiter = FakeWaiter(metadata=MEBUKI_EMBED)
+
+        self.handle(message, service, FakeNotifier(), waiter)
+
+        self.assertEqual(waiter.waited, [message])
+        self.assertEqual(waiter.reactions_at_wait, ["\N{THUMBS UP SIGN}"])
+        self.assertEqual(
+            service.calls, [(BookmarkRequest(url=MEBUKI_URL, body_lines=["メモ"]), None)]
+        )
+        self.assertEqual(service.embed_metadata_calls, [MEBUKI_EMBED])
+
+    def test_mebuki_thread_without_embed_passes_none(self):
+        message = FakeMessage(MEBUKI_URL)
+        service = FakeService(result=BookmarkResult(page_url="https://scrapbox.io/p/t", image_error=None))
+        waiter = FakeWaiter(metadata=None)
+
+        self.handle(message, service, FakeNotifier(), waiter)
+
+        self.assertEqual(waiter.waited, [message])
+        self.assertEqual(service.embed_metadata_calls, [None])
+
+    def test_other_urls_do_not_wait_for_embed(self):
+        for url in [
+            "https://example.com/a",
+            "https://mebuki.moe/app",
+            "https://mebuki.moe/terms",
+            "https://example.com/app/t/TX9-rGziKQ",
+        ]:
+            with self.subTest(url=url):
+                message = FakeMessage(url)
+                service = FakeService(
+                    result=BookmarkResult(page_url="https://scrapbox.io/p/t", image_error=None)
+                )
+                waiter = FakeWaiter(metadata=MEBUKI_EMBED)
+
+                self.handle(message, service, FakeNotifier(), waiter)
+
+                self.assertEqual(waiter.waited, [])
+                self.assertEqual(service.embed_metadata_calls, [None])
 
     def test_non_url_message_is_ignored(self):
         message, service, notifier = FakeMessage("ほげ"), FakeService(), FakeNotifier()

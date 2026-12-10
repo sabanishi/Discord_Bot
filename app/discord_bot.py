@@ -1,6 +1,10 @@
 import aiohttp
 import discord
-from app.bookmark import build_bookmark_service, handle_bookmark_message
+from app.bookmark import (
+    DiscordEmbedWaiter,
+    build_bookmark_service,
+    handle_bookmark_message,
+)
 from app.bot_jobs import register_scheduled_tasks
 from app.notifications import DiscordNotifier
 from app.runtime import RuntimeState
@@ -41,7 +45,11 @@ class DiscordBot:
             self.state.http_session,
         )
         await handle_bookmark_message(
-            message, service, self.notifier, config.alert_channel_id
+            message,
+            service,
+            self.notifier,
+            config.alert_channel_id,
+            DiscordEmbedWaiter(self.client),
         )
 
     def run(self) -> None:

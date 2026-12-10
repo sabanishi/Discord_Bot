@@ -72,12 +72,17 @@ class DiscordBotBookmarkTests(unittest.IsolatedAsyncioTestCase):
         bot = self.make_bot(10)
         message = self.make_message(10, SimpleNamespace(id=2))
         with patch("app.discord_bot.build_bookmark_service") as build, patch(
+            "app.discord_bot.DiscordEmbedWaiter"
+        ) as waiter, patch(
             "app.discord_bot.handle_bookmark_message", new_callable=AsyncMock
         ) as handle:
             await bot.on_message(message)
 
         build.assert_called_once_with("project", "sid", "gyazo", "session")
-        handle.assert_awaited_once_with(message, build.return_value, bot.notifier, 99)
+        waiter.assert_called_once_with(bot.client)
+        handle.assert_awaited_once_with(
+            message, build.return_value, bot.notifier, 99, waiter.return_value
+        )
 
     async def test_other_channels_and_own_messages_are_ignored(self):
         cases = [

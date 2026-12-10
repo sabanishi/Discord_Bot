@@ -1,11 +1,13 @@
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Protocol
+from typing import Callable, Protocol
 from urllib.parse import quote, urljoin, urlparse
 
 import aiohttp
+import discord
 
 from app.notifications import DiscordNotifier
 from app.tactical_challenge.gyazo_client import GyazoClient, GyazoUpload
@@ -15,6 +17,9 @@ USER_AGENT = "Mozilla/5.0 (compatible; ScrapboxBookmarkBot/1.0)"
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=20)
 RECEIVED_REACTION = "\N{THUMBS UP SIGN}"
 YOUTUBE_WATCH_HOSTS = {"www.youtube.com", "youtube.com"}
+MEBUKI_HOST = "mebuki.moe"
+MEBUKI_THREAD_PATH_PREFIX = "/app/t/"
+EMBED_WAIT_TIMEOUT = 30
 
 
 @dataclass(frozen=True)
@@ -49,8 +54,10 @@ class ImageAttachment(Protocol):
 
 
 class BookmarkMessage(Protocol):
+    id: int
     content: str
     attachments: list[ImageAttachment]
+    embeds: list[discord.Embed]
 
     async def reply(self, content: str) -> object: ...
 
@@ -79,8 +86,25 @@ class WebFetcher(Protocol):
 
 class BookmarkCreator(Protocol):
     async def create_bookmark(
-        self, request: BookmarkRequest, attachment: ImageAttachment | None
+        self,
+        request: BookmarkRequest,
+        attachment: ImageAttachment | None,
+        embed_metadata: PageMetadata | None = None,
     ) -> BookmarkResult: ...
+
+
+class EmbedWaiter(Protocol):
+    async def wait_for_embed(self, message: BookmarkMessage) -> PageMetadata | None: ...
+
+
+class MessageEditWaiter(Protocol):
+    async def wait_for(
+        self,
+        event: str,
+        *,
+        check: Callable[[discord.Message, discord.Message], bool],
+        timeout: float,
+    ) -> tuple[discord.Message, discord.Message]: ...
 
 
 def _is_http_url(text: str) -> bool:
@@ -93,6 +117,11 @@ def _is_http_url(text: str) -> bool:
 def _is_youtube_watch_url(url: str) -> bool:
     parsed = urlparse(url)
     return parsed.netloc in YOUTUBE_WATCH_HOSTS and parsed.path == "/watch"
+
+
+def _is_mebuki_thread_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.netloc == MEBUKI_HOST and parsed.path.startswith(MEBUKI_THREAD_PATH_PREFIX)
 
 
 def parse_bookmark_message(content: str) -> BookmarkRequest | None:
@@ -148,6 +177,39 @@ def extract_page_metadata(html: str, base_url: str) -> PageMetadata:
     title = parser.og_title or _normalize_text("".join(parser.title_parts))
     image_url = urljoin(base_url, parser.og_image) if parser.og_image else None
     return PageMetadata(title=title, image_url=image_url)
+
+
+def metadata_from_embed(embed: discord.Embed) -> PageMetadata:
+    image_url = (
+        embed.image.proxy_url
+        or embed.image.url
+        or embed.thumbnail.proxy_url
+        or embed.thumbnail.url
+    )
+    return PageMetadata(title=_normalize_text(embed.title), image_url=image_url)
+
+
+class DiscordEmbedWaiter:
+    def __init__(self, client: MessageEditWaiter, timeout: float = EMBED_WAIT_TIMEOUT):
+        self.client = client
+        self.timeout = timeout
+
+    async def wait_for_embed(self, message: BookmarkMessage) -> PageMetadata | None:
+        # Discordはリンクの埋め込みを投稿後のメッセージ更新で付けるため、その更新を待つ
+        # 確認からwait_forの登録までの間にawaitを挟まないので、更新を取りこぼさない
+        if message.embeds:
+            return metadata_from_embed(message.embeds[0])
+
+        def has_embed(before: discord.Message, after: discord.Message) -> bool:
+            return after.id == message.id and bool(after.embeds)
+
+        try:
+            _, updated = await self.client.wait_for(
+                "message_edit", check=has_embed, timeout=self.timeout
+            )
+        except asyncio.TimeoutError:
+            return None
+        return metadata_from_embed(updated.embeds[0])
 
 
 def replace_title_brackets(title: str) -> str:
@@ -286,9 +348,15 @@ class BookmarkService:
         self.web = web
 
     async def create_bookmark(
-        self, request: BookmarkRequest, attachment: ImageAttachment | None
+        self,
+        request: BookmarkRequest,
+        attachment: ImageAttachment | None,
+        embed_metadata: PageMetadata | None = None,
     ) -> BookmarkResult:
-        metadata = await self._fetch_metadata(request.url)
+        if embed_metadata is not None and embed_metadata.title is not None:
+            metadata = embed_metadata
+        else:
+            metadata = await self._fetch_metadata(request.url)
         title = replace_title_brackets(metadata.title or request.url)
 
         if await self.cosense.page_exists(title):
@@ -361,6 +429,7 @@ async def handle_bookmark_message(
     service: BookmarkCreator,
     notifier: DiscordNotifier,
     alert_channel_id: int,
+    embed_waiter: EmbedWaiter,
 ) -> None:
     request = parse_bookmark_message(message.content)
     if request is None:
@@ -373,7 +442,12 @@ async def handle_bookmark_message(
 
     attachment = _first_image_attachment(list(message.attachments))
     try:
-        result = await service.create_bookmark(request, attachment)
+        embed_metadata = (
+            await embed_waiter.wait_for_embed(message)
+            if _is_mebuki_thread_url(request.url)
+            else None
+        )
+        result = await service.create_bookmark(request, attachment, embed_metadata)
     except BookmarkTitleExistsError as error:
         await _reply(
             message,
