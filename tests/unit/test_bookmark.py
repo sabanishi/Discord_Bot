@@ -155,10 +155,18 @@ class FakeGyazo:
 class FakeWeb:
     html: str | None = None
     images: dict[str, bytes] = field(default_factory=dict)
+    youtube_titles: dict[str, str] = field(default_factory=dict)
     fetched_images: list[str] = field(default_factory=list)
+    fetched_html: list[str] = field(default_factory=list)
+    fetched_youtube_titles: list[str] = field(default_factory=list)
 
     async def fetch_html(self, url: str) -> str | None:
+        self.fetched_html.append(url)
         return self.html
+
+    async def fetch_youtube_title(self, url: str) -> str | None:
+        self.fetched_youtube_titles.append(url)
+        return self.youtube_titles.get(url)
 
     async def fetch_image(self, url: str) -> bytes | None:
         self.fetched_images.append(url)
@@ -332,6 +340,109 @@ class BookmarkServiceTests(unittest.TestCase):
         self.assertEqual(context.exception.page_url, "https://scrapbox.io/project/(AI) 記事")
         self.assertEqual(cosense.created, [])
 
+YOUTUBE_URL = "https://www.youtube.com/watch?v=4SGuenXU4Ac"
+YOUTUBE_TITLE = "【Claude Code】AIで動画編集する！やり方全部見せます【Opus5.5・Remotion・ElevenLabs】"
+YOUTUBE_HTML = (
+    '<meta property="og:title" content="HTMLのタイトル">'
+    '<meta property="og:image" content="https://i.ytimg.com/vi/x/maxresdefault.jpg">'
+)
+
+
+class YouTubeBookmarkServiceTests(unittest.TestCase):
+    def run_service(self, cosense, gyazo, web, request, attachment=None):
+        service = BookmarkService(cosense=cosense, gyazo=gyazo, web=web)
+        return asyncio.run(service.create_bookmark(request, attachment))
+
+    def test_youtube_watch_page_uses_oembed_title_without_image(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(
+            html=YOUTUBE_HTML,
+            images={"https://i.ytimg.com/vi/x/maxresdefault.jpg": b"thumb"},
+            youtube_titles={YOUTUBE_URL: YOUTUBE_TITLE},
+        )
+        request = BookmarkRequest(url=YOUTUBE_URL, body_lines=["", "メモ"])
+
+        result = self.run_service(cosense, gyazo, web, request)
+
+        self.assertEqual(
+            cosense.created,
+            [(YOUTUBE_TITLE, [YOUTUBE_TITLE, f"[{YOUTUBE_URL}]", "", "メモ"])],
+        )
+        self.assertEqual(
+            result,
+            BookmarkResult(page_url=f"https://scrapbox.io/project/{YOUTUBE_TITLE}", image_error=None),
+        )
+        self.assertEqual(web.fetched_youtube_titles, [YOUTUBE_URL])
+        self.assertEqual(web.fetched_html, [])
+        self.assertEqual(web.fetched_images, [])
+        self.assertEqual(gyazo.uploaded, [])
+
+    def test_youtube_without_www_is_also_handled(self):
+        url = "https://youtube.com/watch?v=4SGuenXU4Ac"
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(html=YOUTUBE_HTML, youtube_titles={url: YOUTUBE_TITLE})
+
+        self.run_service(cosense, gyazo, web, BookmarkRequest(url=url, body_lines=[]))
+
+        self.assertEqual(cosense.created, [(YOUTUBE_TITLE, [YOUTUBE_TITLE, f"[{url}]"])])
+        self.assertEqual(web.fetched_html, [])
+
+    def test_youtube_uses_attached_image(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(html=YOUTUBE_HTML, youtube_titles={YOUTUBE_URL: YOUTUBE_TITLE})
+        request = BookmarkRequest(url=YOUTUBE_URL, body_lines=[])
+
+        self.run_service(cosense, gyazo, web, request, FakeAttachment(data=b"attached"))
+
+        self.assertEqual([image for image, _ in gyazo.uploaded], [b"attached"])
+        self.assertEqual(
+            cosense.created,
+            [(YOUTUBE_TITLE, [YOUTUBE_TITLE, "[https://gyazo.com/abc]", f"[{YOUTUBE_URL}]"])],
+        )
+        self.assertEqual(web.fetched_images, [])
+
+    def test_youtube_title_brackets_are_replaced(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(youtube_titles={YOUTUBE_URL: "[MV] 曲名"})
+
+        self.run_service(cosense, gyazo, web, BookmarkRequest(url=YOUTUBE_URL, body_lines=[]))
+
+        self.assertEqual(cosense.created, [("(MV) 曲名", ["(MV) 曲名", f"[{YOUTUBE_URL}]"])])
+
+    def test_youtube_falls_back_to_html_when_oembed_title_is_unavailable(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(
+            html=YOUTUBE_HTML,
+            images={"https://i.ytimg.com/vi/x/maxresdefault.jpg": b"thumb"},
+        )
+        request = BookmarkRequest(url=YOUTUBE_URL, body_lines=[])
+
+        self.run_service(cosense, gyazo, web, request)
+
+        self.assertEqual(web.fetched_youtube_titles, [YOUTUBE_URL])
+        self.assertEqual(web.fetched_html, [YOUTUBE_URL])
+        self.assertEqual(
+            cosense.created,
+            [("HTMLのタイトル", ["HTMLのタイトル", "[https://gyazo.com/abc]", f"[{YOUTUBE_URL}]"])],
+        )
+        self.assertEqual([image for image, _ in gyazo.uploaded], [b"thumb"])
+
+    def test_other_youtube_url_forms_use_html(self):
+        for url in [
+            "https://youtu.be/4SGuenXU4Ac",
+            "https://m.youtube.com/watch?v=4SGuenXU4Ac",
+            "https://www.youtube.com/shorts/4SGuenXU4Ac",
+        ]:
+            with self.subTest(url=url):
+                cosense, gyazo = FakeCosense(), FakeGyazo()
+                web = FakeWeb(html=OG_HTML, youtube_titles={url: YOUTUBE_TITLE})
+
+                self.run_service(cosense, gyazo, web, BookmarkRequest(url=url, body_lines=[]))
+
+                self.assertEqual(web.fetched_youtube_titles, [])
+                self.assertEqual(cosense.created[0][0], "記事タイトル")
+
+
 class FakeResponse:
     def __init__(self, status: int, body: bytes = b"", content_type: str = "text/html"):
         self.status = status
@@ -447,6 +558,43 @@ class WebPageFetcherTests(unittest.TestCase):
         self.assertIsNone(asyncio.run(WebPageFetcher(not_image).fetch_image(url)))
         failed = FakeSession({("GET", url): FakeResponse(500, b"")})
         self.assertIsNone(asyncio.run(WebPageFetcher(failed).fetch_image(url)))
+
+
+class WebPageFetcherYouTubeTitleTests(unittest.TestCase):
+    OEMBED_URL = (
+        "https://www.youtube.com/oembed?url="
+        "https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D4SGuenXU4Ac&format=json"
+    )
+
+    def test_returns_title_from_oembed(self):
+        body = json.dumps(
+            {"title": f"  {YOUTUBE_TITLE}\n", "thumbnail_url": "https://i.ytimg.com/x.jpg"},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        session = FakeSession(
+            {("GET", self.OEMBED_URL): FakeResponse(200, body, content_type="application/json")}
+        )
+
+        title = asyncio.run(WebPageFetcher(session).fetch_youtube_title(YOUTUBE_URL))
+
+        self.assertEqual(title, YOUTUBE_TITLE)
+        self.assertEqual(session.requests[0]["url"], self.OEMBED_URL)
+
+    def test_returns_none_when_title_is_unavailable(self):
+        cases = [
+            FakeResponse(404, b"Not Found", content_type="text/html"),
+            FakeResponse(401, b"Unauthorized", content_type="text/html"),
+            FakeResponse(200, b"not json", content_type="application/json"),
+            FakeResponse(200, b'{"title": "  "}', content_type="application/json"),
+            FakeResponse(200, b'{"author_name": "a"}', content_type="application/json"),
+            OSError("network"),
+        ]
+        for response in cases:
+            with self.subTest(response=response):
+                session = FakeSession({("GET", self.OEMBED_URL): response})
+                self.assertIsNone(
+                    asyncio.run(WebPageFetcher(session).fetch_youtube_title(YOUTUBE_URL))
+                )
 
 
 @dataclass

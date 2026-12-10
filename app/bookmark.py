@@ -14,6 +14,7 @@ from app.tactical_challenge.gyazo_client import GyazoClient, GyazoUpload
 USER_AGENT = "Mozilla/5.0 (compatible; ScrapboxBookmarkBot/1.0)"
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=20)
 RECEIVED_REACTION = "\N{THUMBS UP SIGN}"
+YOUTUBE_WATCH_HOSTS = {"www.youtube.com", "youtube.com"}
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,8 @@ class WebFetcher(Protocol):
 
     async def fetch_image(self, url: str) -> bytes | None: ...
 
+    async def fetch_youtube_title(self, url: str) -> str | None: ...
+
 
 class BookmarkCreator(Protocol):
     async def create_bookmark(
@@ -85,6 +88,11 @@ def _is_http_url(text: str) -> bool:
         return False
     parsed = urlparse(text)
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
+def _is_youtube_watch_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.netloc in YOUTUBE_WATCH_HOSTS and parsed.path == "/watch"
 
 
 def parse_bookmark_message(content: str) -> BookmarkRequest | None:
@@ -189,6 +197,20 @@ class WebPageFetcher:
     async def fetch_image(self, url: str) -> bytes | None:
         return await self._get(url, "image/")
 
+    async def fetch_youtube_title(self, url: str) -> str | None:
+        endpoint = (
+            f"https://www.youtube.com/oembed?url={quote(url, safe='')}&format=json"
+        )
+        body = await self._get(endpoint, "application/json")
+        if body is None:
+            return None
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except ValueError:
+            return None
+        title = data.get("title") if isinstance(data, dict) else None
+        return _normalize_text(title) if isinstance(title, str) else None
+
 
 class BookmarkCosenseClient:
     def __init__(self, project: str, sid: str, session: aiohttp.ClientSession):
@@ -266,12 +288,7 @@ class BookmarkService:
     async def create_bookmark(
         self, request: BookmarkRequest, attachment: ImageAttachment | None
     ) -> BookmarkResult:
-        html = await self.web.fetch_html(request.url)
-        metadata = (
-            extract_page_metadata(html, request.url)
-            if html is not None
-            else PageMetadata(title=None, image_url=None)
-        )
+        metadata = await self._fetch_metadata(request.url)
         title = replace_title_brackets(metadata.title or request.url)
 
         if await self.cosense.page_exists(title):
@@ -281,6 +298,17 @@ class BookmarkService:
         lines = build_bookmark_lines(title, image_permalink, request.url, request.body_lines)
         page_url = await self.cosense.create_page(title, lines)
         return BookmarkResult(page_url=page_url, image_error=image_error)
+
+    async def _fetch_metadata(self, url: str) -> PageMetadata:
+        # YouTubeの動画ページはHTMLから動画のタイトルを得られないことがあるためoEmbedのタイトルを使い、画像は載せない
+        if _is_youtube_watch_url(url):
+            youtube_title = await self.web.fetch_youtube_title(url)
+            if youtube_title is not None:
+                return PageMetadata(title=youtube_title, image_url=None)
+        html = await self.web.fetch_html(url)
+        if html is None:
+            return PageMetadata(title=None, image_url=None)
+        return extract_page_metadata(html, url)
 
     async def _upload_image(
         self, metadata: PageMetadata, attachment: ImageAttachment | None

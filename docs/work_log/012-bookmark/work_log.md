@@ -144,6 +144,40 @@ Discordのブックマーク用チャンネルに貼ったURLから、Scrapbox�
 - 置き換えの対象は指示どおり`[` `]`だけとした。import APIの他の検証（`http://`・`https://`を含む、`.icon`で終わる、`.`と`/`のみ、240超）への対応は行っていない。
 - URLをタイトルにする場合も置き換えは適用されるが、`https://`を含むため引き続きimport APIで拒否される。
 
+### 2026-12-10（YouTubeの動画ページをoEmbedで扱う）
+
+#### 実施内容
+
+- `https://www.youtube.com/watch?v=4SGuenXU4Ac`と`https://mebuki.moe/app/t/TX9-rGziKQ`のブックマーク失敗について原因を調査した。
+- ユーザーの指示により、YouTubeの動画ページだけを特別扱いするようにした（`app/bookmark.py`）。
+  - `_is_youtube_watch_url`: ホストが`www.youtube.com`または`youtube.com`、パスが`/watch`のURLを判定する。
+  - `WebPageFetcher.fetch_youtube_title`: oEmbed API（`https://www.youtube.com/oembed?url=...&format=json`）から`title`を取得する。取得失敗、JSON不正、`title`なし・空の場合は`None`を返す。
+  - `BookmarkService._fetch_metadata`: YouTubeの動画ページでoEmbedのタイトルを取得できた場合は、画像URLなしのメタデータを返す。取得できない場合は従来どおりHTMLを取得する。
+  - `WebFetcher`プロトコルへ`fetch_youtube_title`を追加した。
+- 仕様書の「Webページ情報の取得」「画像」へYouTubeの扱いを追記した。
+- テストを先に追加し、未実装により失敗することを確認してから実装した。
+  - oEmbedのタイトルでページを作成し、HTML・サムネイルを取得せず、ページが「タイトル」「[URL]」「投稿2行目以降」になること
+  - `youtube.com/watch`（wwwなし）も対象になること
+  - 添付画像はGyazoへアップロードして載せること
+  - oEmbedのタイトルの`[]`も`()`へ置き換えること
+  - oEmbedで取得できない場合はHTMLのタイトルとog:imageで作成すること
+  - `youtu.be`、`m.youtube.com`、`/shorts/`は従来どおりHTMLを使うこと
+  - `fetch_youtube_title`が正しいエンドポイントを呼び、タイトルを正規化して返すこと、失敗時に`None`を返すこと
+
+#### 確認結果
+
+- 実行したテスト: `python3 -m pytest tests/unit tests/integration`
+- テスト結果: 234件成功、4件失敗。失敗は`HandleBookmarkMessageTests`の返信文言を検証する4件で、今回の変更前から失敗しており今回の変更とは無関係である。
+- 外部サービスへの接続結果: 作業環境から`www.youtube.com`、`mebuki.moe`、`scrapbox.io`へ接続できないため、Botと同じ条件での取得と実際のページ作成は未確認である。
+  - WebFetch経由で、対象動画のoEmbedが`title`「【Claude Code】AIで動画編集する！やり方全部見せます【Opus5.5・Remotion・ElevenLabs】」を返すことを確認した。
+  - WebFetch経由で、`https://mebuki.moe/app/t/TX9-rGziKQ`の`<title>`と`og:title`がサイト共通の「めぶき☆ちゃんねる」、`og:image`がサイトのロゴであることを確認した。
+
+#### 判断・注意事項
+
+- YouTubeの失敗原因は、Botの実行環境で取得したHTMLが動画ページでないこと（同意画面、ボット判定など）か、取得失敗でURLがタイトルになりimport APIに拒否されたことと推定した。実際のエラー文は未確認である。
+- mebuki.moeは、スレッドごとのタイトルがHTMLのメタ情報にないため、全スレッドが同じタイトルになる。2件目以降は同名ページとして作成されない。今回は対応していない。
+- 対象URLの形、添付画像の扱い、oEmbed失敗時の扱いはユーザーに確認して決めた（`www.youtube.com/watch`のみ、添付画像は使う、失敗時はHTML取得へ切り替え）。oEmbed失敗時は従来の処理そのものになるため、og:imageのサムネイルも載る。
+
 ## 未完了事項
 
 - [ ] 実環境で、ブックマーク用チャンネルからページが作成されることを確認する（ページ作成後に再取得し、内容まで確認する）。
@@ -154,3 +188,5 @@ Discordのブックマーク用チャンネルに貼ったURLから、Scrapbox�
 - [ ] 実データを書き込むライブテスト（`tests/live`）を追加するか判断する。
 - [ ] 成功時の通知内容を詰める（ユーザーが後で検討する）。
 - [ ] `_to_delete/empty_template.txt`を削除する（ユーザー作業）。
+- [ ] 実環境でYouTubeの動画ページのブックマークが「タイトル」「[URL]」の形で作成されることを確認する。
+- [ ] mebuki.moeのように、サイト共通のタイトルしか返さないページの扱いを決める。
