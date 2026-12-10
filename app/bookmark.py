@@ -17,6 +17,8 @@ USER_AGENT = "Mozilla/5.0 (compatible; ScrapboxBookmarkBot/1.0)"
 FETCH_TIMEOUT = aiohttp.ClientTimeout(total=20)
 RECEIVED_REACTION = "\N{THUMBS UP SIGN}"
 YOUTUBE_WATCH_HOSTS = {"www.youtube.com", "youtube.com"}
+NICONICO_WATCH_HOSTS = {"www.nicovideo.jp", "nicovideo.jp"}
+NICONICO_WATCH_PATH_PREFIX = "/watch/"
 MEBUKI_HOST = "mebuki.moe"
 MEBUKI_THREAD_PATH_PREFIX = "/app/t/"
 EMBED_WAIT_TIMEOUT = 30
@@ -117,6 +119,13 @@ def _is_http_url(text: str) -> bool:
 def _is_youtube_watch_url(url: str) -> bool:
     parsed = urlparse(url)
     return parsed.netloc in YOUTUBE_WATCH_HOSTS and parsed.path == "/watch"
+
+
+def _is_niconico_watch_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.netloc in NICONICO_WATCH_HOSTS and parsed.path.startswith(
+        NICONICO_WATCH_PATH_PREFIX
+    )
 
 
 def _is_mebuki_thread_url(url: str) -> bool:
@@ -376,7 +385,10 @@ class BookmarkService:
         html = await self.web.fetch_html(url)
         if html is None:
             return PageMetadata(title=None, image_url=None)
-        return extract_page_metadata(html, url)
+        metadata = extract_page_metadata(html, url)
+        if _is_niconico_watch_url(url):
+            return PageMetadata(title=metadata.title, image_url=None)
+        return metadata
 
     async def _upload_image(
         self, metadata: PageMetadata, attachment: ImageAttachment | None

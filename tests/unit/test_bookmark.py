@@ -447,6 +447,74 @@ class YouTubeBookmarkServiceTests(unittest.TestCase):
                 self.assertEqual(cosense.created[0][0], "記事タイトル")
 
 
+NICONICO_URL = "https://www.nicovideo.jp/watch/sm46314809"
+NICONICO_TITLE = "なぜ？謎？！ANSWER／さとうささら＆四国めたん【CeVIOカバー】"
+NICONICO_OG_IMAGE = "https://goptim.video.nimg.jp/thumbnail/1280x720?i=46314809"
+NICONICO_HTML = (
+    f'<title>{NICONICO_TITLE} - ニコニコ動画</title>'
+    f'<meta property="og:title" content="{NICONICO_TITLE}">'
+    f'<meta property="og:image" content="{NICONICO_OG_IMAGE}">'
+)
+
+
+class NiconicoBookmarkServiceTests(unittest.TestCase):
+    def run_service(self, cosense, gyazo, web, request, attachment=None):
+        service = BookmarkService(cosense=cosense, gyazo=gyazo, web=web)
+        return asyncio.run(service.create_bookmark(request, attachment))
+
+    def test_niconico_watch_page_uses_og_title_without_og_image(self):
+        for url in [NICONICO_URL, "https://nicovideo.jp/watch/sm46314809"]:
+            with self.subTest(url=url):
+                cosense, gyazo = FakeCosense(), FakeGyazo()
+                web = FakeWeb(html=NICONICO_HTML, images={NICONICO_OG_IMAGE: b"thumb"})
+                request = BookmarkRequest(url=url, body_lines=["", "メモ"])
+
+                result = self.run_service(cosense, gyazo, web, request)
+
+                self.assertEqual(
+                    cosense.created,
+                    [(NICONICO_TITLE, [NICONICO_TITLE, f"[{url}]", "", "メモ"])],
+                )
+                self.assertEqual(
+                    result,
+                    BookmarkResult(
+                        page_url=f"https://scrapbox.io/project/{NICONICO_TITLE}", image_error=None
+                    ),
+                )
+                self.assertEqual(web.fetched_html, [url])
+                self.assertEqual(web.fetched_images, [])
+                self.assertEqual(gyazo.uploaded, [])
+
+    def test_niconico_uses_attached_image(self):
+        cosense, gyazo = FakeCosense(), FakeGyazo()
+        web = FakeWeb(html=NICONICO_HTML, images={NICONICO_OG_IMAGE: b"thumb"})
+        request = BookmarkRequest(url=NICONICO_URL, body_lines=[])
+
+        self.run_service(cosense, gyazo, web, request, FakeAttachment(data=b"attached"))
+
+        self.assertEqual([image for image, _ in gyazo.uploaded], [b"attached"])
+        self.assertEqual(
+            cosense.created,
+            [(NICONICO_TITLE, [NICONICO_TITLE, "[https://gyazo.com/abc]", f"[{NICONICO_URL}]"])],
+        )
+        self.assertEqual(web.fetched_images, [])
+
+    def test_other_niconico_pages_keep_og_image(self):
+        for url in [
+            "https://www.nicovideo.jp/user/12345",
+            "https://nico.ms/sm46314809",
+            "https://sp.nicovideo.jp/watch/sm46314809",
+        ]:
+            with self.subTest(url=url):
+                cosense, gyazo = FakeCosense(), FakeGyazo()
+                web = FakeWeb(html=NICONICO_HTML, images={NICONICO_OG_IMAGE: b"thumb"})
+
+                self.run_service(cosense, gyazo, web, BookmarkRequest(url=url, body_lines=[]))
+
+                self.assertEqual(web.fetched_images, [NICONICO_OG_IMAGE])
+                self.assertEqual(cosense.created[0][1][1], "[https://gyazo.com/abc]")
+
+
 MEBUKI_URL = "https://mebuki.moe/app/t/TX9-rGziKQ"
 MEBUKI_PROXY_IMAGE = "https://media.discordapp.net/external/abc/https/storage.mebuki.moe/op.png"
 MEBUKI_EMBED = PageMetadata(title="まだ負けていないマジカルレイサ描きました", image_url=MEBUKI_PROXY_IMAGE)
