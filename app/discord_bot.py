@@ -4,6 +4,7 @@ from app.bookmark import (
     DiscordEmbedWaiter,
     build_bookmark_service,
     handle_bookmark_message,
+    parse_bookmark_message,
 )
 from app.bot_jobs import register_scheduled_tasks
 from app.notifications import DiscordNotifier
@@ -37,7 +38,10 @@ class DiscordBot:
         if message.channel.id != config.bookmark_channel_id:
             return
         if message.author == self.client.user:
-            return
+            if message.reference is not None or len(message.content.splitlines()) != 1:
+                return
+            if parse_bookmark_message(message.content) is None:
+                return
         service = build_bookmark_service(
             config.cosense_project,
             config.cosense_sid,

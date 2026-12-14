@@ -66,7 +66,26 @@ class DiscordBotBookmarkTests(unittest.IsolatedAsyncioTestCase):
         return bot
 
     def make_message(self, channel_id, author):
-        return SimpleNamespace(channel=SimpleNamespace(id=channel_id), author=author)
+        return SimpleNamespace(channel=SimpleNamespace(id=channel_id), author=author,
+                               reference=None, content="")
+
+    async def test_own_shortcut_url_and_result_reply(self):
+        bot = self.make_bot(10)
+        message = self.make_message(10, bot.client.user)
+        for content, reference, accepted in [
+            ("https://example.org/page", None, True),
+            ("https://example.org/result", SimpleNamespace(message_id=42), False),
+            ("https://example.org/page\nメモ", None, False),
+            ("保存しました\nhttps://example.org/result", None, False),
+        ]:
+            with self.subTest(content=content, reference=reference):
+                message.content = content
+                message.reference = reference
+                with patch("app.discord_bot.build_bookmark_service"), patch(
+                    "app.discord_bot.handle_bookmark_message", new_callable=AsyncMock
+                ) as handle:
+                    await bot.on_message(message)
+                self.assertEqual(handle.await_count, int(accepted))
 
     async def test_bookmark_channel_message_is_handled(self):
         bot = self.make_bot(10)
