@@ -1,6 +1,26 @@
 import unittest
+from unittest.mock import AsyncMock, MagicMock
 
-from app.link_warning import LinkWarningState, PageSummary, extract_setting_links
+from app.link_warning import LinkWarningState, PageSummary, ScrapboxLinkClient, extract_setting_links
+
+
+class ScrapboxLinkClientTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reads_exclusions_from_v2_page_api(self):
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.text = AsyncMock(return_value='{"links":["日記","人物"]}')
+        response.json = AsyncMock(return_value={"links": ["日記", "人物"]})
+        client = ScrapboxLinkClient("my-project", "sid", session=session)
+
+        exclusions = await client.fetch_excluded_titles("除外/設定")
+
+        self.assertEqual(exclusions, {"除外/設定", "日記", "人物"})
+        session.get.assert_called_once_with(
+            "https://scrapbox.io/api/pages/v2/my-project/%E9%99%A4%E5%A4%96%2F%E8%A8%AD%E5%AE%9A",
+            headers={"Accept": "application/json, text/plain, */*", "Cookie": "connect.sid=sid"},
+            params=None,
+        )
 
 
 class LinkWarningStateTest(unittest.TestCase):

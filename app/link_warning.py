@@ -120,7 +120,7 @@ class ScrapboxLinkClient:
 
         encoded_project = quote(self.project, safe="")
         encoded_title = quote(config_page_title, safe="")
-        url = f"https://scrapbox.io/api/pages/{encoded_project}/{encoded_title}"
+        url = f"https://scrapbox.io/api/pages/v2/{encoded_project}/{encoded_title}"
 
         async with self._session_context() as session:
             data = await self._get_json(session, url)
