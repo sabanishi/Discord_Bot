@@ -2,7 +2,7 @@ import asyncio
 import json
 import unittest
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.diary import DiaryClient, build_page_from_template, normalize_lines
 
@@ -88,8 +88,17 @@ class DiaryServiceTests(unittest.TestCase):
         with patch("app.diary.aiohttp.ClientSession", return_value=session):
             template_lines = asyncio.run(DiaryClient("project", "sid").fetch_template_lines())
 
-        self.assertEqual(session.url, "https://scrapbox.io/api/pages/project/DiaryTemplate")
+        self.assertEqual(session.url, "https://scrapbox.io/api/pages/v2/project/DiaryTemplate")
         self.assertEqual(template_lines, ["${today}", "", "#diary"])
+
+    def test_diary_client_rejects_unsaved_template(self):
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.text = AsyncMock(return_value='{"persistent":false,"lines":[{"text":"DiaryTemplate"}]}')
+
+        with self.assertRaisesRegex(RuntimeError, r"ページが見つかりません:[\s\S]*DiaryTemplate"):
+            asyncio.run(DiaryClient("project", "sid", session=session).fetch_template_lines())
 
     def test_diary_client_normalizes_sid_and_builds_page_url(self):
         client = DiaryClient("project name", "connect.sid=session")

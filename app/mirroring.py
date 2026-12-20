@@ -101,9 +101,12 @@ class MirrorCosenseClient:
 
     async def fetch_page(self, title: str) -> JsonObject:
         encoded_title = quote(title, safe="")
-        url = f"https://scrapbox.io/api/pages/{self.encoded_project}/{encoded_title}"
+        url = f"https://scrapbox.io/api/pages/v2/{self.encoded_project}/{encoded_title}"
         async with self._session_context() as session:
-            return await self._get_json(session, url)
+            page = await self._get_json(session, url)
+        if page.get("persistent") is False:
+            raise RuntimeError(f"Scrapboxページが見つかりません: {title}")
+        return page
 
     async def fetch_page_lines(self, title: str) -> list[str]:
         page = await self.fetch_page(title)

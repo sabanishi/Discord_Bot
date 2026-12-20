@@ -304,7 +304,7 @@ class BookmarkCosenseClient:
 
     async def page_exists(self, title: str) -> bool:
         url = (
-            f"https://scrapbox.io/api/pages/{self.encoded_project}/"
+            f"https://scrapbox.io/api/pages/v2/{self.encoded_project}/"
             f"{quote(title, safe='')}"
         )
         async with self.session.get(url, headers=self._read_headers()) as response:

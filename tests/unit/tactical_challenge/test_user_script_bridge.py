@@ -73,8 +73,8 @@ const context = {
     Page: { title: "対象ページ" },
     PageMenu: { addMenu: (value) => { menu = value; } },
   },
-  fetch: async () => ({
-    ok: true,
+  fetch: async (url) => ({
+    ok: url === "/api/pages/v2/project/" + encodeURIComponent("戦術対抗戦_シーズン一覧"),
     json: async () => ({ lines: [{ text: " [対象ページ]" }] }),
   }),
   GM: {

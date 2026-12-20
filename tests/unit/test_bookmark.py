@@ -732,7 +732,7 @@ class FakeSession:
 
 
 class BookmarkCosenseClientTests(unittest.TestCase):
-    PAGE_API = "https://scrapbox.io/api/pages/my%20project/a%2Fb"
+    PAGE_API = "https://scrapbox.io/api/pages/v2/my%20project/a%2Fb"
 
     def test_page_exists_uses_persistent_flag(self):
         cases = [

@@ -209,7 +209,7 @@ class TacticalChallengeCosenseClient:
         title = build_icon_page_title(student_name)
         encoded_project = quote(self.project, safe="")
         encoded_title = quote(title, safe="")
-        url = f"https://scrapbox.io/api/pages/{encoded_project}/{encoded_title}"
+        url = f"https://scrapbox.io/api/pages/v2/{encoded_project}/{encoded_title}"
         headers = {
             "Accept": "application/json, text/plain, */*",
             "Cookie": f"connect.sid={self.sid}",
@@ -315,7 +315,7 @@ class TacticalChallengeCosenseClient:
     async def _fetch_page(self, title: str) -> dict:
         encoded_project = quote(self.project, safe="")
         encoded_title = quote(title, safe="")
-        url = f"https://scrapbox.io/api/pages/{encoded_project}/{encoded_title}"
+        url = f"https://scrapbox.io/api/pages/v2/{encoded_project}/{encoded_title}"
         headers = {
             "Accept": "application/json, text/plain, */*",
             "Cookie": f"connect.sid={self.sid}",
@@ -339,6 +339,8 @@ class TacticalChallengeCosenseClient:
 
         if not isinstance(page_data, dict):
             raise RuntimeError("戦術対抗戦の設定ページの形式が不正です")
+        if page_data.get("persistent") is False:
+            raise RuntimeError(f"戦術対抗戦のページが見つかりません: {title}")
         return page_data
 
     @staticmethod

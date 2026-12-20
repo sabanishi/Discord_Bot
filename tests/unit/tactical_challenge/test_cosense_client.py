@@ -1,10 +1,34 @@
 import unittest
+from unittest.mock import AsyncMock, MagicMock
 
 from app.tactical_challenge import (
+    TacticalChallengeCosenseClient,
     TargetPageParseError,
     build_page_update_import_data,
     parse_target_page_titles,
 )
+
+
+class TacticalChallengeCosenseClientTest(unittest.IsolatedAsyncioTestCase):
+    async def test_reads_season_targets_through_v2(self):
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.text = AsyncMock(return_value='{"persistent":true,"links":["対抗戦シーズン12_対戦相手"]}')
+        client = TacticalChallengeCosenseClient("project", "sid", session=session)
+
+        self.assertEqual(await client.fetch_target_page_titles(), ["対抗戦シーズン12_対戦相手"])
+        self.assertTrue(session.get.call_args.args[0].startswith("https://scrapbox.io/api/pages/v2/project/"))
+
+    async def test_rejects_unsaved_setting_page(self):
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.text = AsyncMock(return_value='{"persistent":false,"lines":[{"text":"戦術対抗戦_略称"}]}')
+        client = TacticalChallengeCosenseClient("project", "sid", session=session)
+
+        with self.assertRaisesRegex(RuntimeError, "戦術対抗戦_略称"):
+            await client.fetch_page("戦術対抗戦_略称")
 
 
 class ParseTargetPageTitlesTest(unittest.TestCase):

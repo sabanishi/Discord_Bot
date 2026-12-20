@@ -22,6 +22,17 @@ class ScrapboxLinkClientTest(unittest.IsolatedAsyncioTestCase):
             params=None,
         )
 
+    async def test_rejects_unsaved_exclusion_page(self):
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.text = AsyncMock(return_value='{"persistent":false,"links":[]}')
+        response.json = AsyncMock(return_value={"persistent": False, "links": []})
+        client = ScrapboxLinkClient("project", "sid", session=session)
+
+        with self.assertRaisesRegex(RuntimeError, "除外設定"):
+            await client.fetch_excluded_titles("除外設定")
+
 
 class LinkWarningStateTest(unittest.TestCase):
     def setUp(self):

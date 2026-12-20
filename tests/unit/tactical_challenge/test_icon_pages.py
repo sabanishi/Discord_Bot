@@ -71,6 +71,10 @@ class IconPageWriteTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(created)
         self.assertEqual(len(session.get_calls), 1)
+        self.assertEqual(
+            session.get_calls[0][0],
+            "https://scrapbox.io/api/pages/v2/project%20name/%21%E3%82%A4%E3%82%AA%E3%83%AA%28%E6%B0%B4%E7%9D%80%29",
+        )
         self.assertEqual(len(session.post_calls), 1)
         post_url, post_options = session.post_calls[0]
         self.assertEqual(

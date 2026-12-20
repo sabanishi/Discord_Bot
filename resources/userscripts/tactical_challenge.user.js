@@ -155,7 +155,7 @@ const refactorCurrentPage = async () => {
 const isConfiguredTargetPage = async (title) => {
   const project = encodeURIComponent(scrapbox.Project.name);
   const seasonPage = encodeURIComponent(TACTICAL_CHALLENGE_SEASON_LIST_PAGE);
-  const response = await fetch(`/api/pages/${project}/${seasonPage}`);
+  const response = await fetch(`/api/pages/v2/${project}/${seasonPage}`);
   if (!response.ok) return false;
   const page = await response.json();
   return (page.lines ?? []).some((line) => {

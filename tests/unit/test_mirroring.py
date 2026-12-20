@@ -356,9 +356,18 @@ class MirroringClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(page, {"title": "設定"})
         self.assertEqual(session.calls[0][0], "get")
-        self.assertIn("private%20project", session.calls[0][1])
-        self.assertIn("%E8%A8%AD%E5%AE%9A%E3%83%9A%E3%83%BC%E3%82%B8", session.calls[0][1])
+        self.assertEqual(
+            session.calls[0][1],
+            "https://scrapbox.io/api/pages/v2/private%20project/%E8%A8%AD%E5%AE%9A%E3%83%9A%E3%83%BC%E3%82%B8",
+        )
         self.assertEqual(session.calls[0][2]["Cookie"], "connect.sid=session")
+
+    async def test_rejects_unsaved_configuration_page(self):
+        session = _HttpSession(get_body='{"persistent":false,"lines":[{"text":"設定"}]}')
+        client = MirrorCosenseClient("private", "sid", session=session)
+
+        with self.assertRaisesRegex(RuntimeError, "設定"):
+            await client.fetch_page_lines("設定")
 
     async def test_rejects_delete_server_error(self):
         session = _HttpSession(status=500, get_body="delete failed")

@@ -125,6 +125,9 @@ class ScrapboxLinkClient:
         async with self._session_context() as session:
             data = await self._get_json(session, url)
 
+        if data.get("persistent") is False:
+            raise RuntimeError(f"Scrapbox除外設定ページが見つかりません: {config_page_title}")
+
         page_links = data.get("links")
         if isinstance(page_links, list):
             return {

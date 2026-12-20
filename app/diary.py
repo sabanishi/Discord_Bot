@@ -111,7 +111,7 @@ class DiaryClient:
     async def fetch_page_lines(self, title: str) -> list[str]:
         """指定した日記ページを取得し、本文行だけを返す"""
         encoded_title = quote(title, safe="")
-        url = f"https://scrapbox.io/api/pages/{self.encoded_project}/{encoded_title}"
+        url = f"https://scrapbox.io/api/pages/v2/{self.encoded_project}/{encoded_title}"
 
         async with self._session_context() as session:
             async with session.get(url, headers=self._read_headers()) as response:
@@ -125,7 +125,9 @@ class DiaryClient:
                     )
                 data = json.loads(response_text)
 
-        if "lines" not in data or not isinstance(data["lines"], list):
+        if isinstance(data, dict) and data.get("persistent") is False:
+            raise RuntimeError(f"Scrapboxページが見つかりません:\n{title}")
+        if not isinstance(data, dict) or not isinstance(data.get("lines"), list):
             raise RuntimeError(
                 f"Scrapboxページ取得結果が不正です:\n"
                 f"title:\n{title}\nresponse_text:\n{response_text}"
