@@ -82,8 +82,11 @@ class ActivityLogService:
         )
 
         # ページから参照されなくなった後に消し、更新失敗時に表示中の画像を失わないようにする
+        # Gyazoは同じ内容の画像に同じIDを返すため、引き続き掲載する画像は残す
+        shown_ids = parse_image_ids(lines)
         for image_id in parse_image_ids(_texts(existing_page)):
-            await self.gyazo.delete_image(image_id)
+            if image_id not in shown_ids:
+                await self.gyazo.delete_image(image_id)
 
     async def collect(self, today: date) -> list[DailyRecord]:
         """書き込みを行わず、前日までの全記録を返す"""

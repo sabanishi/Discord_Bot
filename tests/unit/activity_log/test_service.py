@@ -88,8 +88,13 @@ class FakeServices:
     async def upload(self, request: web.Request) -> web.Response:
         form = await request.post()
         self.upload_count += 1
-        image_id = f"{self.upload_count:032x}"
-        self.images[image_id] = form["imagedata"].file.read()
+        image = form["imagedata"].file.read()
+        # Gyazoは同じ内容の画像に同じIDを返す
+        image_id = next(
+            (saved_id for saved_id, saved in self.images.items() if saved == image),
+            f"{self.upload_count:032x}",
+        )
+        self.images[image_id] = image
         return web.json_response({
             "image_id": image_id, "permalink_url": f"https://gyazo.com/{image_id}",
             "url": f"https://i.gyazo.com/{image_id}.png",
@@ -230,6 +235,14 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         await self.service.run(moment(12, 30, 9))
         self.assertEqual(self.fake.upload_count, uploads)
         self.assertEqual(parse_records(self.saved_lines())[-1], DailyRecord(date(2026, 12, 29), 0, 0))
+
+    async def test_images_with_unchanged_content_are_kept(self):
+        self.add_existing_log()
+        await self.service.run(moment(12, 29, 10), include_today=True)
+        await self.service.run(moment(12, 29, 11), include_today=True)
+        shown = parse_image_ids(self.saved_lines())
+        self.assertEqual(len(shown), 3)
+        self.assertEqual(set(shown), set(self.fake.images))
 
     async def test_does_nothing_when_all_days_are_recorded(self):
         self.add_existing_log()
