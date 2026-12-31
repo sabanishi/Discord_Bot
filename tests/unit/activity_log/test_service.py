@@ -183,7 +183,9 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         existing = [DailyRecord(date(2026, 12, 27), 99, 9), DailyRecord(date(2026, 12, 28), 88, 8)]
         ids = [character * 32 for character in "abc"]
         self.fake.images = {image_id: b"old" for image_id in ids}
-        lines = build_page_lines(existing, *(f"https://gyazo.com/{image_id}" for image_id in ids))
+        lines = build_page_lines(
+            existing, [f"https://gyazo.com/{ids[0]}"], *(f"https://gyazo.com/{image_id}" for image_id in ids[1:])
+        )
         self.fake.add_page("活動ログ", at(12, 28), at(12, 30), [user_line(str(i), at(12, 30), t) for i, t in enumerate(lines)])
         return existing
 
@@ -201,6 +203,14 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("古い", self.fake.fetched_titles)
         self.assertEqual(set(parse_image_ids(self.saved_lines())), set(self.fake.images))
         self.assertEqual(self.fake.pages["活動ログ"]["created"], at(12, 28))
+
+    async def test_each_year_has_its_own_heatmap_image(self):
+        self.add_existing_log()
+        await self.service.run(moment(12, 31).replace(year=2027, month=1, day=2))
+        self.assertEqual(parse_records(self.saved_lines())[-1].day, date(2027, 1, 1))
+        self.assertEqual(len(self.fake.images), 4)
+        self.assertEqual(set(parse_image_ids(self.saved_lines())), set(self.fake.images))
+        self.assertEqual(len(parse_image_ids(self.saved_lines()[2:4])), 2)
 
     async def test_manual_update_shows_today_and_next_run_finalizes_it(self):
         existing = self.add_existing_log()

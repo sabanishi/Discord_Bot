@@ -17,7 +17,6 @@ from app.activity_log.page import (
     TABLE_HEADER,
 )
 from app.activity_log.service import (
-    IMAGE_NAMES,
     build_activity_log_service,
     render_images,
 )
@@ -57,7 +56,8 @@ def load_records(path: Path) -> list[DailyRecord]:
 
 def write_preview(records: list[DailyRecord], output: Path) -> Path:
     output.mkdir(parents=True, exist_ok=True)
-    for name, image in zip(IMAGE_NAMES, render_images(records)):
+    images = render_images(records)
+    for name, image in images.items():
         (output / name).write_bytes(image)
     with (output / RECORDS_FILE).open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
@@ -67,10 +67,17 @@ def write_preview(records: list[DailyRecord], output: Path) -> Path:
             for record in records
         )
 
+    *heatmap_names, recent_name, monthly_name = images
     graphs = "".join(
-        f'<h2>{heading}</h2><img src="{name}" alt="{heading}">'
-        for heading, name in zip(
-            (HEATMAP_HEADING, RECENT_HEADING, MONTHLY_HEADING), IMAGE_NAMES
+        f"<h2>{heading}</h2>"
+        + "".join(
+            f'<img src="{name}" alt="{heading}">'
+            for name in names
+        )
+        for heading, names in (
+            (HEATMAP_HEADING, heatmap_names),
+            (RECENT_HEADING, [recent_name]),
+            (MONTHLY_HEADING, [monthly_name]),
         )
     )
     header = "".join(f"<th>{cell}</th>" for cell in TABLE_HEADER)

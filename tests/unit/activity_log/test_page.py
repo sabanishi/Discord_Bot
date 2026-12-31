@@ -16,7 +16,10 @@ RECORDS = [
     DailyRecord(date(2026, 12, 29), 32, 4),
     DailyRecord(date(2026, 12, 30), 45, 2),
 ]
-IMAGES = [f"https://gyazo.com/{character * 32}" for character in "abc"]
+NEWEST, OLDEST, RECENT, MONTHLY = (
+    f"https://gyazo.com/{character * 32}" for character in "abcd"
+)
+IMAGES = ([NEWEST, OLDEST], RECENT, MONTHLY)
 
 
 class ActivityPageTests(unittest.TestCase):
@@ -27,15 +30,16 @@ class ActivityPageTests(unittest.TestCase):
             [
                 "活動ログ",
                 "[* 更新行数]",
-                f"[{IMAGES[0]}]",
+                f"[{NEWEST}]",
+                f"[{OLDEST}]",
                 "",
                 "",
                 "[* 追加ページ数（直近90日）]",
-                f"[{IMAGES[1]}]",
+                f"[{RECENT}]",
                 "",
                 "",
                 "[* 追加ページ数（全期間）]",
-                f"[{IMAGES[2]}]",
+                f"[{MONTHLY}]",
                 "",
                 "",
                 "",
@@ -50,7 +54,7 @@ class ActivityPageTests(unittest.TestCase):
     def test_records_and_images_can_be_read_back(self):
         lines = build_page_lines(RECORDS, *IMAGES)
         self.assertEqual(parse_records(lines), RECORDS)
-        self.assertEqual(parse_image_ids(lines), ["a" * 32, "b" * 32, "c" * 32])
+        self.assertEqual(parse_image_ids(lines), [character * 32 for character in "abcd"])
 
     def test_record_written_before_its_day_ended_is_not_final(self):
         lines = build_page_lines(RECORDS, *IMAGES)

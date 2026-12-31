@@ -20,14 +20,14 @@ class ActivityPageError(ValueError):
 
 def build_page_lines(
     records: list[DailyRecord],
-    heatmap_url: str,
+    heatmap_urls: list[str],
     recent_url: str,
     monthly_url: str,
 ) -> list[str]:
     return [
         PAGE_TITLE,
         f"[* {HEATMAP_HEADING}]",
-        f"[{heatmap_url}]",
+        *(f"[{url}]" for url in heatmap_urls),
         "",
         "",
         f"[* {RECENT_HEADING}]",

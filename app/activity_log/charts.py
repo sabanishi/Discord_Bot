@@ -34,16 +34,17 @@ def render_png(figure: Figure) -> bytes:
     return output.getvalue()
 
 
-def build_heatmap_figure(records: list[DailyRecord]) -> Figure:
+def build_heatmap_figures(records: list[DailyRecord]) -> list[Figure]:
+    """1年を1枚とし、新しい年から順に返す"""
     years = range(records[-1].day.year, records[0].day.year - 1, -1)
+    return [_build_year_figure(records, year) for year in years]
+
+
+def _build_year_figure(records: list[DailyRecord], year: int) -> Figure:
     figure = Figure(
-        figsize=(IMAGE_WIDTH_INCHES, 2.75 * len(years)),
-        dpi=IMAGE_DPI,
-        layout="constrained",
+        figsize=(IMAGE_WIDTH_INCHES, 2.75), dpi=IMAGE_DPI, layout="constrained"
     )
-    all_axes = figure.subplots(len(years), 1, squeeze=False)[:, 0]
-    for axes, year in zip(all_axes, years):
-        _draw_year(axes, records, year)
+    _draw_year(figure.subplots(), records, year)
     return figure
 
 

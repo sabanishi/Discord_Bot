@@ -8,7 +8,7 @@ from matplotlib.image import imread
 from app.activity_log.aggregation import DailyRecord
 from app.activity_log.charts import (
     LEVEL_COLORS,
-    build_heatmap_figure,
+    build_heatmap_figures,
     build_monthly_figure,
     build_recent_figure,
     render_png,
@@ -20,8 +20,8 @@ def records(start: date, count: int) -> list[DailyRecord]:
 
 
 class HeatmapTests(unittest.TestCase):
-    def test_years_are_stacked_from_newest_with_own_boundaries(self):
-        figure = build_heatmap_figure(
+    def test_each_year_has_its_own_image_and_boundaries_from_newest(self):
+        figures = build_heatmap_figures(
             [
                 DailyRecord(date(2026, 12, 30), 40, 1),
                 DailyRecord(date(2026, 12, 31), 10, 1),
@@ -29,12 +29,15 @@ class HeatmapTests(unittest.TestCase):
                 DailyRecord(date(2027, 1, 2), 0, 1),
             ]
         )
-        self.assertEqual([axes.get_title(loc="left") for axes in figure.axes], ["2027年", "2026年"])
+        self.assertEqual(
+            [[axes.get_title(loc="left") for axes in figure.axes] for figure in figures],
+            [["2027年"], ["2026年"]],
+        )
 
         def colors(index: int) -> dict[str, str]:
             return {
                 patch.get_gid(): to_hex(patch.get_facecolor())
-                for patch in figure.axes[index].patches
+                for patch in figures[index].axes[0].patches
                 if patch.get_gid()
             }
 
@@ -47,7 +50,7 @@ class HeatmapTests(unittest.TestCase):
         self.assertEqual(oldest["2026-12-31"], LEVEL_COLORS[1])
         self.assertEqual(oldest["2026-12-29"], "#ffffff")
 
-        labels = [{text.get_text() for text in axes.texts} for axes in figure.axes]
+        labels = [{text.get_text() for text in axes.texts} for figure in figures for axes in figure.axes]
         self.assertLessEqual({"0", "1–100", "101–200", "201–300", "301以上"}, labels[0])
         self.assertLessEqual({"0", "1–10", "11–20", "21–30", "31以上"}, labels[1])
 
@@ -78,9 +81,14 @@ class LineChartTests(unittest.TestCase):
 
     def test_figures_are_rendered_as_png(self):
         source = records(date(2026, 12, 1), 30)
-        for build in (build_heatmap_figure, build_recent_figure, build_monthly_figure):
-            with self.subTest(build=build.__name__):
-                image = imread(io.BytesIO(render_png(build(source))), format="png")
+        figures = [
+            *build_heatmap_figures(source),
+            build_recent_figure(source),
+            build_monthly_figure(source),
+        ]
+        for index, figure in enumerate(figures):
+            with self.subTest(index=index):
+                image = imread(io.BytesIO(render_png(figure)), format="png")
                 self.assertGreater(image.shape[1], 1000)
                 self.assertGreater(float(image.std()), 0)
 

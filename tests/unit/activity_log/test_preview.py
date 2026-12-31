@@ -12,10 +12,11 @@ RECORDS = [DailyRecord(date(2026, 12, 29), 32, 4), DailyRecord(date(2026, 12, 30
 class PreviewTests(unittest.TestCase):
     def test_writes_page_that_shows_graphs_and_table(self):
         with tempfile.TemporaryDirectory() as directory:
-            index = write_preview(RECORDS, Path(directory))
+            next_year = DailyRecord(date(2027, 1, 1), 7, 1)
+            index = write_preview([*RECORDS, next_year], Path(directory))
             html = index.read_text(encoding="utf-8")
             positions = []
-            for name in ("heatmap.png", "recent.png", "monthly.png"):
+            for name in ("heatmap_2027.png", "heatmap_2026.png", "recent.png", "monthly.png"):
                 self.assertTrue((Path(directory) / name).read_bytes().startswith(b"\x89PNG"))
                 positions.append(html.index(f'src="{name}"'))
             self.assertEqual(positions, sorted(positions))

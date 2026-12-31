@@ -11,7 +11,7 @@ from app.activity_log.aggregation import (
     to_day,
 )
 from app.activity_log.charts import (
-    build_heatmap_figure,
+    build_heatmap_figures,
     build_monthly_figure,
     build_recent_figure,
     render_png,
@@ -28,7 +28,6 @@ from app.tactical_challenge.gyazo_client import GyazoClient
 
 
 MAX_CONCURRENT_FETCHES = 4
-IMAGE_NAMES = ("heatmap.png", "recent.png", "monthly.png")
 
 
 def build_activity_log_service(
@@ -43,12 +42,16 @@ def build_activity_log_service(
     )
 
 
-def render_images(records: list[DailyRecord]) -> list[bytes]:
-    """IMAGE_NAMESと同じ順にグラフ画像を生成する"""
-    return [
-        render_png(build(records))
-        for build in (build_heatmap_figure, build_recent_figure, build_monthly_figure)
-    ]
+def render_images(records: list[DailyRecord]) -> dict[str, bytes]:
+    """ファイル名とグラフ画像を、ページに掲載する順に返す"""
+    newest_year = records[-1].day.year
+    figures = {
+        f"heatmap_{newest_year - index}.png": figure
+        for index, figure in enumerate(build_heatmap_figures(records))
+    }
+    figures["recent.png"] = build_recent_figure(records)
+    figures["monthly.png"] = build_monthly_figure(records)
+    return {name: render_png(figure) for name, figure in figures.items()}
 
 
 class ActivityLogService:
@@ -72,10 +75,12 @@ class ActivityLogService:
 
         images = await asyncio.to_thread(render_images, records)
         uploads = [
-            await self.gyazo.upload_image(image, name)
-            for image, name in zip(images, IMAGE_NAMES)
+            await self.gyazo.upload_image(image, name) for name, image in images.items()
         ]
-        lines = build_page_lines(records, *(upload.permalink_url for upload in uploads))
+        *heatmap_urls, recent_url, monthly_url = (
+            upload.permalink_url for upload in uploads
+        )
+        lines = build_page_lines(records, heatmap_urls, recent_url, monthly_url)
         # 集計開始時刻を行の更新日時とし、日付をまたいで保存しても途中経過を確定扱いにしない
         await self.cosense.save_page(
             PAGE_TITLE, lines, existing_page, int(now.timestamp())
