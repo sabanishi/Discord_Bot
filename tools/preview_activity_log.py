@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import csv
+import json
 import webbrowser
 from datetime import date, datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.activity_log.page import (
     PAGE_TITLE,
     RECENT_HEADING,
     TABLE_HEADER,
+    build_page_lines,
 )
 from app.activity_log.service import (
     build_activity_log_service,
@@ -26,6 +28,9 @@ from app.scheduling import JST
 
 DEFAULT_OUTPUT = Path("build/activity_log")
 RECORDS_FILE = "records.csv"
+TOOLTIP_SCRIPT = (
+    Path(__file__).resolve().parents[1] / "resources" / "userscripts" / "activity_log.user.js"
+)
 STYLE = """
 body { max-width: 960px; margin: 32px auto; padding: 0 16px; font-family: sans-serif; color: #191919; }
 img { width: 100%; }
@@ -68,10 +73,11 @@ def write_preview(records: list[DailyRecord], output: Path) -> Path:
         )
 
     *heatmap_names, recent_name, monthly_name = images
+    lines = build_page_lines(records, heatmap_names, recent_name, monthly_name)
     graphs = "".join(
         f"<h2>{heading}</h2>"
         + "".join(
-            f'<img src="{name}" alt="{heading}">'
+            f'<div id="L{lines.index(f"[{name}]")}"><img src="{name}" alt="{heading}"></div>'
             for name in names
         )
         for heading, names in (
@@ -86,11 +92,21 @@ def write_preview(records: list[DailyRecord], output: Path) -> Path:
         f"<td>{record.added_pages}</td></tr>"
         for record in reversed(records)
     )
+    # UserScriptをそのまま動かすため、Scrapboxのページ情報と同じ形のデータを渡す
+    page = {
+        "Layout": "page",
+        "Page": {
+            "title": PAGE_TITLE,
+            "lines": [{"id": str(number), "text": text} for number, text in enumerate(lines)],
+        },
+    }
     index = output / "index.html"
     index.write_text(
         f'<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><title>{PAGE_TITLE}</title>'
         f"<style>{STYLE}</style><h1>{PAGE_TITLE}</h1>{graphs}"
-        f"<hr><h2>日別の記録</h2><table><tr>{header}</tr>{rows}</table></html>",
+        f"<hr><h2>日別の記録</h2><table><tr>{header}</tr>{rows}</table>"
+        f"<script>const scrapbox = {json.dumps(page, ensure_ascii=False)};</script>"
+        f"<script>{TOOLTIP_SCRIPT.read_text(encoding='utf-8')}</script></html>",
         encoding="utf-8",
     )
     return index

@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from app.activity_log.aggregation import DailyRecord
-from tools.preview_activity_log import load_records, write_preview
+from tools.preview_activity_log import TOOLTIP_SCRIPT, load_records, write_preview
 
 RECORDS = [DailyRecord(date(2026, 12, 29), 32, 4), DailyRecord(date(2026, 12, 30), 45, 2)]
 
@@ -22,6 +22,9 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(positions, sorted(positions))
             self.assertIn("<h2>追加ページ数（全期間）</h2>", html)
             self.assertIn("<hr><h2>日別の記録</h2>", html)
+            self.assertIn('<div id="L3"><img src="heatmap_2026.png"', html)
+            self.assertIn('{"id": "3", "text": "[heatmap_2026.png]"}', html)
+            self.assertIn(TOOLTIP_SCRIPT.read_text(encoding="utf-8"), html)
             self.assertIn("<td>2026-12-30</td><td>45</td><td>2</td>", html)
 
     def test_saved_records_can_be_edited_and_loaded(self):
