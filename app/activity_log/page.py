@@ -8,6 +8,8 @@ PAGE_TITLE = "活動ログ"
 HEATMAP_HEADING = "更新行数"
 RECENT_HEADING = "追加ページ数（直近90日）"
 MONTHLY_HEADING = "追加ページ数（全期間）"
+USER_SCRIPT_HEADING = "依存しているUserScript"
+USER_SCRIPT_PAGE_TITLE = "活動ログでホバー表示を行うUserScript"
 SEPARATOR_LINE = "[水平線.icon]"
 TABLE_LINE = "table:日別の記録"
 TABLE_HEADER = ("日付", "更新行数", "追加ページ数")
@@ -40,6 +42,9 @@ def build_page_lines(
         "",
         "",
         SEPARATOR_LINE,
+        f"[* {USER_SCRIPT_HEADING}]",
+        f" [{USER_SCRIPT_PAGE_TITLE}]",
+        "",
         TABLE_LINE,
         _table_row(*TABLE_HEADER),
         *(
