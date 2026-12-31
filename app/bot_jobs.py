@@ -123,7 +123,9 @@ async def activity_log_loop(client: discord.Client, state: RuntimeState, notifie
         print(f"活動ログ更新処理でエラーが発生しました:\n{error}", flush=True)
         await notifier.send(
             state.config.alert_channel_id,
-            f"{state.config.mention_target}\n活動ログの更新中にエラーが発生しました。\n"
+            f"{state.config.mention_target}\n"
+            f"ああ、もう！活動ログを更新できませんでしたよ！\n"
+            f"せっかく私が毎日記録してあげているのに...早く原因を調べてください。\n"
             f"<エラーログ>\n{error}",
         )
 

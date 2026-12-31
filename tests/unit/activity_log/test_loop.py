@@ -31,8 +31,13 @@ class ActivityLogLoopTests(unittest.IsolatedAsyncioTestCase):
         await options["on_error"](RuntimeError("failed"))
         channel, message = notifier.send.await_args.args
         self.assertEqual(channel, 10)
-        self.assertIn("活動ログ", message)
-        self.assertIn("failed", message)
+        self.assertEqual(
+            message,
+            "@u\n"
+            "ああ、もう！活動ログを更新できませんでしたよ！\n"
+            "せっかく私が毎日記録してあげているのに...早く原因を調べてください。\n"
+            "<エラーログ>\nfailed",
+        )
 
     async def test_loop_is_registered(self):
         created = []
