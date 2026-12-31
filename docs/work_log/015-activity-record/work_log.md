@@ -7,7 +7,7 @@ Scrapboxプロジェクトの1日ごとの活動量を記録し、グラフで�
 ## 対象
 
 - 対象機能: 活動記録機能
-- 対象ファイル: `app/activity_log/`、`app/bot_jobs.py`、`app/tactical_challenge/gyazo_client.py`、`tools/preview_activity_log.py`、`tests/unit/activity_log/`、`requirements.txt`、`README.md`
+- 対象ファイル: `app/activity_log/`、`app/bot_jobs.py`、`app/tactical_challenge/gyazo_client.py`、`tools/preview_activity_log.py`、`tests/unit/activity_log/`、`requirements.txt`、`tools/README.md`、`resources/userscripts/README.md`
 - 関連仕様書: [活動記録機能仕様](../../specifications/活動記録機能仕様.md)
 
 ## 作業記録
@@ -33,7 +33,7 @@ Scrapboxプロジェクトの1日ごとの活動量を記録し、グラフで�
 - 利用者の指示により、`活動ログ`ページへUserScriptのページへのリンクを、水平線の真下に`依存しているUserScript`の見出しを付けて追加した。
 - マスと点の位置を固定するため、グラフの余白の自動調整をやめ、配置をピクセル単位の定数にした。
 - 毎日0:10の定期実行と、失敗時の警告チャンネルへの通知を追加した。
-- 書き込みを行わずにグラフを確認できる`tools/preview_activity_log.py`を追加し、使い方をREADMEへ記載した。
+- 書き込みを行わずにグラフを確認できる`tools/preview_activity_log.py`を追加し、使い方を`tools/README.md`へ記載した。利用者の指示により、既存の`check_link_warnings`と`run_mirroring`の使い方も記載した。UserScriptの登録方法は`resources/userscripts/README.md`へ記載した。
 
 #### 確認結果
 
