@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, datetime
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -24,10 +24,11 @@ class ActivityLogLoopTests(unittest.IsolatedAsyncioTestCase):
             await activity_log_loop(client, state, notifier)
             options = scheduler.await_args.kwargs
             self.assertEqual((options["hour"], options["minute"]), (0, 10))
-            await options["job"](datetime(2027, 1, 1, 0, 10, tzinfo=JST))
+            target = datetime(2027, 1, 1, 0, 10, tzinfo=JST)
+            await options["job"](target)
 
         build.assert_called_once_with("proj", "sid", "token", state.http_session)
-        service.run.assert_awaited_once_with(date(2027, 1, 1))
+        service.run.assert_awaited_once_with(target)
         await options["on_error"](RuntimeError("failed"))
         channel, message = notifier.send.await_args.args
         self.assertEqual(channel, 10)

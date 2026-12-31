@@ -1,7 +1,7 @@
 import re
-from datetime import date
+from datetime import date, timedelta
 
-from app.activity_log.aggregation import DailyRecord
+from app.activity_log.aggregation import DailyRecord, day_start
 
 
 PAGE_TITLE = "活動ログ"
@@ -51,19 +51,36 @@ def _table_row(*cells: str | int) -> str:
 
 def parse_records(lines: list[str]) -> list[DailyRecord]:
     """記録表を日付の古い順に読み取る"""
+    return sorted(_parse_table(lines).values(), key=lambda record: record.day)
+
+
+def parse_final_records(lines: list[str], updated_times: list[int]) -> list[DailyRecord]:
+    """その日が終わってから書き込まれた記録だけを、日付の古い順に読み取る"""
+    return sorted(
+        (
+            record
+            for index, record in _parse_table(lines).items()
+            if updated_times[index] >= day_start(record.day + timedelta(1))
+        ),
+        key=lambda record: record.day,
+    )
+
+
+def _parse_table(lines: list[str]) -> dict[int, DailyRecord]:
+    """記録表の行番号と記録の対応を返す"""
     try:
-        rows = lines[lines.index(TABLE_LINE) + 2 :]
+        first_row = lines.index(TABLE_LINE) + 2
     except ValueError as exc:
         raise ActivityPageError(f"{PAGE_TITLE}ページに記録表がありません") from exc
 
-    records: list[DailyRecord] = []
-    for row in rows:
+    records: dict[int, DailyRecord] = {}
+    for index, row in enumerate(lines[first_row:], first_row):
         if not row.strip():
             continue
         try:
             day, updated_lines, added_pages = row.strip().split("\t")
-            records.append(
-                DailyRecord(date.fromisoformat(day), int(updated_lines), int(added_pages))
+            records[index] = DailyRecord(
+                date.fromisoformat(day), int(updated_lines), int(added_pages)
             )
         except ValueError as exc:
             raise ActivityPageError(
@@ -71,7 +88,7 @@ def parse_records(lines: list[str]) -> list[DailyRecord]:
             ) from exc
     if not records:
         raise ActivityPageError(f"{PAGE_TITLE}ページの記録表が空です")
-    return sorted(records, key=lambda record: record.day)
+    return records
 
 
 def parse_image_ids(lines: list[str]) -> list[str]:

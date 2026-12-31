@@ -1,6 +1,5 @@
 import asyncio
-import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import aiohttp
 
@@ -22,7 +21,7 @@ from app.activity_log.page import (
     PAGE_TITLE,
     build_page_lines,
     parse_image_ids,
-    parse_records,
+    parse_final_records,
 )
 from app.tactical_challenge.cosense_client import ICON_PAGE_CREATED_TIMESTAMP
 from app.tactical_challenge.gyazo_client import GyazoClient
@@ -57,11 +56,17 @@ class ActivityLogService:
         self.cosense = cosense
         self.gyazo = gyazo
 
-    async def run(self, today: date) -> None:
-        """前日までの未記録分を記録し、活動ログページを更新する"""
+    async def run(self, now: datetime, include_today: bool = False) -> None:
+        """未記録分を記録し、活動ログページを更新する
+
+        include_todayを指定すると、今日の値を途中経過として載せる
+        途中経過の値は、その日が終わった後の更新で数え直す
+        """
         existing_page = await self.cosense.fetch_page(PAGE_TITLE)
         saved_records = _saved_records(existing_page)
-        records = await self._add_missing_records(saved_records, today)
+        records = await self._add_missing_records(
+            saved_records, now.date(), include_today
+        )
         if records == saved_records:
             return
 
@@ -71,7 +76,10 @@ class ActivityLogService:
             for image, name in zip(images, IMAGE_NAMES)
         ]
         lines = build_page_lines(records, *(upload.permalink_url for upload in uploads))
-        await self.cosense.save_page(PAGE_TITLE, lines, existing_page, int(time.time()))
+        # 集計開始時刻を行の更新日時とし、日付をまたいで保存しても途中経過を確定扱いにしない
+        await self.cosense.save_page(
+            PAGE_TITLE, lines, existing_page, int(now.timestamp())
+        )
 
         # ページから参照されなくなった後に消し、更新失敗時に表示中の画像を失わないようにする
         for image_id in parse_image_ids(_texts(existing_page)):
@@ -86,6 +94,7 @@ class ActivityLogService:
         self,
         saved_records: list[DailyRecord],
         today: date,
+        include_today: bool = False,
     ) -> list[DailyRecord]:
         overviews = [
             overview
@@ -100,7 +109,7 @@ class ActivityLogService:
             day
             for day in (
                 first_day + timedelta(offset)
-                for offset in range((today - first_day).days)
+                for offset in range((today - first_day).days + include_today)
             )
             if day not in saved_days
         ]
@@ -139,4 +148,6 @@ def _texts(page: JsonObject | None) -> list[str]:
 def _saved_records(page: JsonObject | None) -> list[DailyRecord]:
     lines = _texts(page)
     has_content = any(line.strip() for line in lines[1:])
-    return parse_records(lines) if has_content else []
+    if not has_content:
+        return []
+    return parse_final_records(lines, [line["updated"] for line in page["lines"]])

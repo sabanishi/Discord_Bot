@@ -16,8 +16,12 @@ from app.tactical_challenge.gyazo_client import GyazoClient, GyazoUploadError
 GYAZO_MODULE = "app.tactical_challenge.gyazo_client"
 
 
+def moment(month: int, day: int, hour: int = 0, minute: int = 10) -> datetime:
+    return datetime(2026, month, day, hour, minute, tzinfo=JST)
+
+
 def at(month: int, day: int, hour: int = 12) -> int:
-    return int(datetime(2026, month, day, hour, tzinfo=JST).timestamp())
+    return int(moment(month, day, hour, 0).timestamp())
 
 
 class FakeServices:
@@ -27,6 +31,7 @@ class FakeServices:
         self.pages: dict[str, dict] = {}
         self.commits: dict[str, list[dict]] = {}
         self.images: dict[str, bytes] = {}
+        self.upload_count = 0
         self.fetched_titles: list[str] = []
         self.fail_import = False
         self.fail_delete = False
@@ -82,7 +87,8 @@ class FakeServices:
 
     async def upload(self, request: web.Request) -> web.Response:
         form = await request.post()
-        image_id = f"{len(self.images) + 1:032x}"
+        self.upload_count += 1
+        image_id = f"{self.upload_count:032x}"
         self.images[image_id] = form["imagedata"].file.read()
         return web.json_response({
             "image_id": image_id, "permalink_url": f"https://gyazo.com/{image_id}",
@@ -133,7 +139,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
             history("5", at(12, 31, 0), {"_update": "c", "lines": {"text": "今日"}}),
         ])
 
-        await self.service.run(date(2026, 12, 31))
+        await self.service.run(moment(12, 31))
 
         page = await self.client.fetch_page("活動ログ")
         self.assertEqual(
@@ -181,7 +187,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         self.fake.add_page("古い", at(12, 27), at(12, 28), [user_line("a", at(12, 28))])
         self.fake.add_page("対象", at(12, 29), at(12, 30), [user_line("b", at(12, 29)), user_line("c", at(12, 30))])
 
-        await self.service.run(date(2026, 12, 31))
+        await self.service.run(moment(12, 31))
 
         self.assertEqual(
             parse_records(self.saved_lines()),
@@ -191,10 +197,44 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(parse_image_ids(self.saved_lines())), set(self.fake.images))
         self.assertEqual(self.fake.pages["活動ログ"]["created"], at(12, 28))
 
+    async def test_manual_update_shows_today_and_next_run_finalizes_it(self):
+        existing = self.add_existing_log()
+        today = date(2026, 12, 29)
+        self.fake.add_page("対象", at(12, 29, 9), at(12, 29, 9), [user_line("a", at(12, 29, 9))])
+
+        await self.service.run(moment(12, 29, 10), include_today=True)
+        self.assertEqual(
+            parse_records(self.saved_lines()),
+            existing + [DailyRecord(today, 1, 1)],
+        )
+
+        self.fake.add_page("追加", at(12, 29, 20), at(12, 29, 20), [user_line("b", at(12, 29, 20))])
+        await self.service.run(moment(12, 29, 21), include_today=True)
+        self.assertEqual(
+            parse_records(self.saved_lines()),
+            existing + [DailyRecord(today, 2, 2)],
+        )
+
+        self.fake.add_page("夜", at(12, 29, 23), at(12, 29, 23), [user_line("c", at(12, 29, 23))])
+        await self.service.run(moment(12, 30))
+        self.assertEqual(
+            parse_records(self.saved_lines()), existing + [DailyRecord(today, 3, 3)]
+        )
+        self.assertEqual(set(parse_image_ids(self.saved_lines())), set(self.fake.images))
+
+    async def test_unchanged_value_is_finalized_only_once(self):
+        self.add_existing_log()
+        await self.service.run(moment(12, 29, 10), include_today=True)
+        await self.service.run(moment(12, 30))
+        uploads = self.fake.upload_count
+        await self.service.run(moment(12, 30, 9))
+        self.assertEqual(self.fake.upload_count, uploads)
+        self.assertEqual(parse_records(self.saved_lines())[-1], DailyRecord(date(2026, 12, 29), 0, 0))
+
     async def test_does_nothing_when_all_days_are_recorded(self):
         self.add_existing_log()
         before = self.saved_lines()
-        await self.service.run(date(2026, 12, 29))
+        await self.service.run(moment(12, 29))
         self.assertEqual(self.saved_lines(), before)
         self.assertEqual(len(self.fake.images), 3)
 
@@ -203,7 +243,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         before = self.saved_lines()
         self.fake.fail_import = True
         with self.assertRaisesRegex(RuntimeError, "import failed"):
-            await self.service.run(date(2026, 12, 31))
+            await self.service.run(moment(12, 31))
         self.assertEqual(self.saved_lines(), before)
         self.assertLessEqual({character * 32 for character in "abc"}, set(self.fake.images))
 
@@ -211,7 +251,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
         self.add_existing_log()
         self.fake.fail_delete = True
         with self.assertRaisesRegex(GyazoUploadError, "delete failed"):
-            await self.service.run(date(2026, 12, 31))
+            await self.service.run(moment(12, 31))
         self.assertEqual(parse_records(self.saved_lines())[-1].day, date(2026, 12, 30))
 
     async def test_empty_log_page_is_used_as_first_run(self):
@@ -219,7 +259,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
             user_line("a", at(12, 30), "活動ログ"), user_line("b", at(12, 30), ""),
         ])
         self.fake.add_page("対象", at(12, 29), at(12, 29), [user_line("c", at(12, 29))])
-        await self.service.run(date(2026, 12, 31))
+        await self.service.run(moment(12, 31))
         self.assertEqual(
             parse_records(self.saved_lines()),
             [DailyRecord(date(2026, 12, 29), 1, 1), DailyRecord(date(2026, 12, 30), 0, 0)],
@@ -231,7 +271,7 @@ class ActivityLogServiceTests(unittest.IsolatedAsyncioTestCase):
             user_line("a", at(12, 28), "活動ログ"), user_line("b", at(12, 28), "手書きのメモ"),
         ])
         with self.assertRaises(ActivityPageError):
-            await self.service.run(date(2026, 12, 31))
+            await self.service.run(moment(12, 31))
         self.assertEqual(self.saved_lines(), ["活動ログ", "手書きのメモ"])
 
 

@@ -1,14 +1,16 @@
 import unittest
-from datetime import date
+from datetime import date, datetime
 
 from app.activity_log.aggregation import DailyRecord
 from app.activity_log.page import (
     PAGE_TITLE,
     ActivityPageError,
     build_page_lines,
+    parse_final_records,
     parse_image_ids,
     parse_records,
 )
+from app.scheduling import JST
 
 RECORDS = [
     DailyRecord(date(2026, 12, 29), 32, 4),
@@ -45,6 +47,12 @@ class ActivityPageTests(unittest.TestCase):
         lines = build_page_lines(RECORDS, *IMAGES)
         self.assertEqual(parse_records(lines), RECORDS)
         self.assertEqual(parse_image_ids(lines), ["a" * 32, "b" * 32, "c" * 32])
+
+    def test_record_written_before_its_day_ended_is_not_final(self):
+        lines = build_page_lines(RECORDS, *IMAGES)
+        midnight = int(datetime(2026, 12, 31, tzinfo=JST).timestamp())
+        self.assertEqual(parse_final_records(lines, [midnight - 1] * len(lines)), RECORDS[:1])
+        self.assertEqual(parse_final_records(lines, [midnight] * len(lines)), RECORDS)
 
     def test_rejects_page_without_table_or_with_broken_row(self):
         with self.assertRaises(ActivityPageError):

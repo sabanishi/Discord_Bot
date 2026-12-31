@@ -117,7 +117,7 @@ async def activity_log_loop(client: discord.Client, state: RuntimeState, notifie
             state.config.gyazo_access_token,
             state.http_session,
         )
-        await service.run(target.date())
+        await service.run(target)
 
     async def on_error(error: Exception):
         print(f"活動ログ更新処理でエラーが発生しました:\n{error}", flush=True)

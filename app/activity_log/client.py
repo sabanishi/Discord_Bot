@@ -108,11 +108,12 @@ class ActivityCosenseClient:
         existing_page: JsonObject | None,
         now: int,
     ) -> None:
+        """すべての行の更新日時をnowとして、ページ全体を書き換える"""
         import_data = build_page_update_import_data(
             title,
             lines,
             existing_page["created"] if existing_page else now,
-            existing_page["lines"] if existing_page else [],
+            [],
             now,
         )
         form = aiohttp.FormData()
