@@ -5,6 +5,7 @@ import aiohttp
 
 
 GYAZO_UPLOAD_URL = "https://upload.gyazo.com/api/upload"
+GYAZO_IMAGE_API_URL = "https://api.gyazo.com/api/images"
 
 
 class GyazoUploadError(RuntimeError):
@@ -102,6 +103,24 @@ class GyazoClient:
                     ) from exc
 
         return parse_gyazo_upload_response(response_data)
+
+    async def delete_image(self, image_id: str) -> None:
+        session_context = (
+            _ExistingSessionContext(self.session)
+            if self.session is not None
+            else aiohttp.ClientSession(timeout=self.timeout)
+        )
+        async with session_context as session:
+            async with session.delete(
+                f"{GYAZO_IMAGE_API_URL}/{image_id}",
+                headers={"Authorization": f"Bearer {self.access_token}"},
+            ) as response:
+                if not 200 <= response.status < 300:
+                    response_text = await response.text()
+                    raise GyazoUploadError(
+                        "Gyazoの画像削除に失敗しました: "
+                        f"status={response.status}, body={response_text[:500]}"
+                    )
 
 
 class _ExistingSessionContext:

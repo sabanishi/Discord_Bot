@@ -2,6 +2,7 @@ from datetime import datetime
 
 import discord
 
+from app.activity_log.service import build_activity_log_service
 from app.jobs import get_page_url, run_check_job, run_create_job
 from app.config import normalize_sid
 from app.link_warning import ScrapboxLinkClient
@@ -15,6 +16,9 @@ from app.notifications import DiscordNotifier
 from app.runtime import RuntimeState
 
 
+ACTIVITY_LOG_TIME = (0, 10)
+
+
 def register_scheduled_tasks(client: discord.Client, state: RuntimeState, notifier: DiscordNotifier) -> bool:
     if getattr(state, "tasks_started", False):
         return False
@@ -23,6 +27,7 @@ def register_scheduled_tasks(client: discord.Client, state: RuntimeState, notifi
     client.loop.create_task(create_page_loop(client, state, notifier))
     client.loop.create_task(check_page_loop(client, state, notifier))
     client.loop.create_task(tactical_challenge_loop(client, state, notifier))
+    client.loop.create_task(activity_log_loop(client, state, notifier))
     if getattr(state, "mirror_service", None) is not None:
         for hour in state.config.mirror_run_hours:
             client.loop.create_task(mirror_loop(client, state, notifier, hour))
@@ -98,6 +103,35 @@ async def tactical_challenge_loop(client: discord.Client, state: RuntimeState, n
         is_closed=client.is_closed,
         hour=state.config.check_page_time[0],
         minute=state.config.check_page_time[1],
+        job=job,
+        on_error=on_error,
+    )
+
+
+async def activity_log_loop(client: discord.Client, state: RuntimeState, notifier: DiscordNotifier) -> None:
+    async def job(target: datetime) -> None:
+        print(f"活動ログを更新します: {target}", flush=True)
+        service = build_activity_log_service(
+            state.config.cosense_project,
+            state.config.cosense_sid,
+            state.config.gyazo_access_token,
+            state.http_session,
+        )
+        await service.run(target.date())
+
+    async def on_error(error: Exception):
+        print(f"活動ログ更新処理でエラーが発生しました:\n{error}", flush=True)
+        await notifier.send(
+            state.config.alert_channel_id,
+            f"{state.config.mention_target}\n活動ログの更新中にエラーが発生しました。\n"
+            f"<エラーログ>\n{error}",
+        )
+
+    await run_daily_loop(
+        wait_until_ready=client.wait_until_ready,
+        is_closed=client.is_closed,
+        hour=ACTIVITY_LOG_TIME[0],
+        minute=ACTIVITY_LOG_TIME[1],
         job=job,
         on_error=on_error,
     )

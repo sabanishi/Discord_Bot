@@ -17,11 +17,11 @@ class ClientTaskRegistrationTests(unittest.TestCase):
             "app.bot_jobs.check_page_loop", new=loop_factory
         ), patch("app.bot_jobs.tactical_challenge_loop", new=loop_factory), patch(
             "app.bot_jobs.link_warning_loop", new=loop_factory
-        ):
+        ), patch("app.bot_jobs.activity_log_loop", new=loop_factory):
             self.assertTrue(register_scheduled_tasks(client, state, notifier))
             self.assertFalse(register_scheduled_tasks(client, state, notifier))
 
-        self.assertEqual(len(created), 4)
+        self.assertEqual(len(created), 5)
 
     def test_registers_mirroring_at_three_daily_hours(self):
         created = []
@@ -41,7 +41,7 @@ class ClientTaskRegistrationTests(unittest.TestCase):
             "app.bot_jobs.check_page_loop", new=loop_factory
         ), patch("app.bot_jobs.tactical_challenge_loop", new=loop_factory), patch(
             "app.bot_jobs.mirror_loop", new=mirror_loop
-        ):
+        ), patch("app.bot_jobs.activity_log_loop", new=loop_factory):
             self.assertTrue(register_scheduled_tasks(client, state, notifier))
 
         self.assertFalse(register_scheduled_tasks(client, state, notifier))

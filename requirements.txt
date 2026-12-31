@@ -2,3 +2,5 @@ discord.py
 Flask
 Werkzeug<3
 aiohttp
+matplotlib
+matplotlib-fontja

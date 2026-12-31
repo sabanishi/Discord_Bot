@@ -26,3 +26,17 @@
    ```bash
    set -a; source .env; set +a; python main.py
    ```
+
+## 活動ログのグラフをローカルで確認する
+
+`.env`を環境変数として読み込み、次のコマンドを実行すると、実際のデータで作ったページの見本がブラウザで開きます。ScrapboxとGyazoへの書き込みは行いません。
+
+```bash
+set -a; source .env; set +a; python -m tools.preview_activity_log --open
+```
+
+見本は`build/activity_log`に保存されます。`build/activity_log/records.csv`の数値を書き換えて次のコマンドを実行すると、Scrapboxへ接続せずにグラフだけを描き直せます。
+
+```bash
+python -m tools.preview_activity_log --records build/activity_log/records.csv --open
+```
